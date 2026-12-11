@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCliPrompt, createReplyFilter } from './prompt';
-import { cliEnv, friendlyError, home, resolveCommand, runCli, timeoutMs } from './cli-process';
+import { cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import { availabilityFromSetup, commandFor, guardedLaunch } from './setup';
 
@@ -28,30 +28,103 @@ const HINTS = {
   model: 'Antigravity에서 이 모델을 사용할 수 없습니다. 에이전트 설정의 모델을 바꾸거나 비워 두세요.',
 };
 
-/** agy OAuth 토큰 파일 (로그인 시 ~/.gemini/antigravity-cli/ 아래에 저장됨). 내용물은 읽지 않는다. */
+const IS_WIN = process.platform === 'win32';
+
+/** agy 설정 폴더 (~/.gemini/antigravity-cli). 홈은 CLI와 같게 GEMINI_CLI_HOME 우선. */
+function agyDir(): string {
+  return path.join(process.env.GEMINI_CLI_HOME || os.homedir(), '.gemini', 'antigravity-cli');
+}
+
+/** agy OAuth 토큰 파일 (macOS/Linux 에서 로그인 시 저장됨). 내용물은 읽지 않는다. */
 function tokenPath(): string {
-  const dir = process.env.GEMINI_CLI_HOME || os.homedir();
-  return path.join(dir, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  return path.join(agyDir(), 'antigravity-oauth-token');
+}
+
+/**
+ * Windows 에서 로그인할 때 기록되는 인증 방식 파일 ({"methodId":"oauth-personal"}). 비밀 값은 없지만 읽지 않고 존재만 본다.
+ * 로그아웃 시 지워지는지는 확인하지 못했으므로 단독으로 "로그인됨" 근거로 쓰지 않는다 (자격 증명 관리자 확인이 실패했을 때의 보조 단서).
+ */
+function authStatePath(): string {
+  return path.join(agyDir(), 'cache', 'acp-auth-state.json');
+}
+
+/** Windows 자격 증명 관리자에 agy 가 저장하는 항목의 대상 이름 (`cmdkey /list` 에는 LegacyGeneric:target=gemini:antigravity 로 보임) */
+const WIN_CRED_TARGET = 'gemini:antigravity';
+
+/**
+ * Windows: 자격 증명 관리자에 agy 토큰 항목이 있는지.
+ * `cmdkey /list:gemini:antigravity` 를 셸 없이(windowsHide) 3초 제한으로 실행하고, 출력에서 대상 이름 줄만 찾는다.
+ * cmdkey 는 암호를 출력하지 않으며(대상/유형/사용자만), 출력은 판정에만 쓰고 로그에 남기지 않는다.
+ *  - 출력 예 (한국어): "gemini:antigravity에 대해 현재 저장된 자격 증명:" / "    대상: gemini:antigravity"
+ *    (영어: "Currently stored credentials for gemini:antigravity:" / "    Target: gemini:antigravity")
+ *    → 머리줄에도 대상 이름이 들어가므로 "<레이블>: [LegacyGeneric:target=]gemini:antigravity" 로 끝나는 줄만 인정한다.
+ *    레이블은 언어마다 달라(코드 페이지도 OEM) 레이블 문자열 자체는 보지 않는다.
+ *  - 항목이 없으면 "* NONE *" (한국어 "* 없음 *") 이고 종료 코드는 0.
+ * 반환: true/false = 확인됨, null = cmdkey 실행 실패·시간 초과(판정 불가).
+ */
+async function hasWindowsCredential(): Promise<boolean | null> {
+  const cmdkey = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmdkey.exe');
+  if (!existsSync(cmdkey)) return null;
+  const r = await quickRun({ file: cmdkey, prefixArgs: [], source: cmdkey }, [`/list:${WIN_CRED_TARGET}`], 3000);
+  if (r.timedOut || r.code !== 0) return null;
+  return /^[^\r\n]*:[ \t]*(?:LegacyGeneric:target=)?gemini:antigravity[ \t]*\r?$/im.test(r.stdout);
+}
+
+/**
+ * 로그인 판정. 토큰 내용은 읽지 않는다.
+ *  - 토큰 파일이 있으면 로그인됨 (macOS/Linux 의 저장 방식. Windows 에서도 있으면 인정).
+ *  - Windows 는 토큰 파일을 만들지 않고 자격 증명 관리자에 저장한다 (agy 1.5.29 실측) → cmdkey 로 확인.
+ *    cmdkey 가 정상 실행됐는데 항목이 없으면 로그인 필요 (acp-auth-state.json 이 남아 있어도: 로그아웃 시 삭제 여부 미확인).
+ *    cmdkey 를 실행하지 못했으면 acp-auth-state.json 이 있을 때 'unknown'(일단 사용 가능, 실패하면 send 에서 인증 오류로 드러남),
+ *    없으면 로그인 흔적이 전혀 없으므로 'needed'.
+ */
+async function loginState(): Promise<{ auth: AgentSetup['auth']; authDetail: string }> {
+  if (existsSync(tokenPath())) return { auth: 'ok', authDetail: 'Google 계정 로그인' };
+  if (!IS_WIN) return { auth: 'needed', authDetail: 'Google 로그인 정보 없음' };
+  const cred = await hasWindowsCredential();
+  if (cred === true) return { auth: 'ok', authDetail: 'Google 계정 로그인 (Windows 자격 증명 관리자)' };
+  if (cred === false) return { auth: 'needed', authDetail: 'Google 로그인 정보 없음' };
+  return existsSync(authStatePath())
+    ? { auth: 'unknown', authDetail: '로그인 상태 확인 불가 (자격 증명 관리자 조회 실패)' }
+    : { auth: 'needed', authDetail: 'Google 로그인 정보 없음' };
 }
 
 function resolve() {
+  const local = process.env.LOCALAPPDATA;
+  // Windows: 공식 install.ps1 기본 위치는 %LOCALAPPDATA%\agy\bin\agy.exe, ~/.local/bin/agy.exe 에 둔 경우도 있음.
+  // (resolveFile 은 확장자 없는 경로가 실제로 있을 때만 .exe 형제를 보므로 .exe 경로를 직접 넣는다.)
+  const extra = IS_WIN
+    ? [path.join(home, '.local', 'bin', 'agy.exe'), local && path.join(local, 'agy', 'bin', 'agy.exe')]
+    : [path.join(home, '.local', 'bin', 'agy')];
   return resolveCommand('agy', {
     envVar: 'AGY_CLI_PATH',
-    extraCandidates: [path.join(home, '.local', 'bin', 'agy')],
+    extraCandidates: extra.filter((x): x is string => !!x),
   });
 }
 
-const INSTALL_CMD = 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
+/** 공식 설치 스크립트: Windows 는 PowerShell 용 install.ps1 (관리자 권한 불필요, %LOCALAPPDATA%\agy\bin), install.sh 는 macOS/Linux 전용. */
+const INSTALL_PS = 'irm https://antigravity.google/cli/install.ps1 | iex';
+const INSTALL_SH_URL = 'https://antigravity.google/cli/install.sh';
+const INSTALL_CMD = IS_WIN ? `PowerShell: ${INSTALL_PS}` : `curl -fsSL ${INSTALL_SH_URL} | bash`;
 const LOGIN_CMD = 'agy acp --login';
+
+function powershellPath(): string {
+  return path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+}
+
+/** 숨김 설치 명령 (Windows, claude.ts 의 installSpec 과 같은 방식: 셸 문자열 아님, 고정 인자 배열) */
+function installSpecWin(): { file: string; args: string[] } {
+  return {
+    file: powershellPath(),
+    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ' + INSTALL_PS],
+  };
+}
 
 async function antigravitySetup(): Promise<AgentSetup> {
   const cmd = resolve();
   const base = { canLogin: true, canInstall: true, loginCommand: LOGIN_CMD, installCommand: INSTALL_CMD };
   if (!cmd) return { installed: false, auth: 'unknown', ...base };
-  const hasToken = existsSync(tokenPath());
-  return hasToken
-    ? { installed: true, auth: 'ok', authDetail: 'Google 계정 로그인', ...base }
-    : { installed: true, auth: 'needed', authDetail: 'Google 로그인 정보 없음', ...base };
+  return { installed: true, ...(await loginState()), ...base };
 }
 
 export const antigravityAdapter: AgentAdapter = {
@@ -109,7 +182,8 @@ export const antigravityAdapter: AgentAdapter = {
       );
       const common = commonFailure(r, 'Antigravity 로그인');
       if (common) return common;
-      if (existsSync(tokenPath())) return { ok: true, message: 'Antigravity 로그인 완료 (Google 계정).' };
+      // Windows 는 토큰 파일 대신 자격 증명 관리자에 저장하므로 checkSetup 과 같은 판정을 쓴다 ('unknown' 은 완료로 보지 않음).
+      if ((await loginState()).auth === 'ok') return { ok: true, message: 'Antigravity 로그인 완료 (Google 계정).' };
       return {
         ok: false,
         message:
@@ -119,12 +193,28 @@ export const antigravityAdapter: AgentAdapter = {
     });
   },
 
+  /**
+   * 창 없는 설치.
+   *  - Windows: 공식 PowerShell 설치 스크립트 (install.ps1, %LOCALAPPDATA%\agy\bin\agy.exe). install.sh 는 Windows 에서
+   *    "Unsupported operating system" 으로 끝나므로 쓰지 않는다.
+   *  - macOS/Linux: install.sh 를 임시 파일로 받아 bash 로 실행.
+   * 설치 후 resolve() 로 실행 파일을 찾을 수 있어야 완료로 본다.
+   */
   runInstall(onUpdate, signal): Promise<SetupOutcome> {
     return exclusive('antigravity', 'Antigravity 로그인/설치가 이미 진행 중입니다.', async () => {
+      if (IS_WIN) {
+        onUpdate({ message: 'Antigravity CLI 설치 중 (공식 PowerShell 설치 스크립트)…' });
+        const r = await runHidden({ ...installSpecWin(), cwd: os.tmpdir(), env: cliEnv([]) }, onUpdate, signal);
+        const common = commonFailure(r, 'Antigravity 설치');
+        if (common) return common;
+        if (r.code === 0 && resolve()) return { ok: true, message: 'Antigravity CLI 설치 완료. 이제 로그인하세요.' };
+        if (r.code === 0) return { ok: false, message: '설치 스크립트는 끝났지만 agy.exe 를 찾지 못했습니다. 서버를 재시작하거나 AGY_CLI_PATH 에 agy.exe 경로를 지정하세요.' };
+        return { ok: false, message: installFailureMessage(r.log, 'Antigravity 설치') };
+      }
       const scriptPath = path.join(os.tmpdir(), 'aiagent-agy-install.sh');
       onUpdate({ message: 'Antigravity 공식 설치 스크립트를 받는 중…' });
       const dl = await runHidden(
-        { file: 'curl', args: ['-fsSL', 'https://antigravity.google/cli/install.sh', '-o', scriptPath], cwd: os.tmpdir() },
+        { file: 'curl', args: ['-fsSL', INSTALL_SH_URL, '-o', scriptPath], cwd: os.tmpdir() },
         onUpdate,
         signal,
       );
@@ -140,15 +230,19 @@ export const antigravityAdapter: AgentAdapter = {
     });
   },
 
+  /**
+   * 새 창 설치 (claude.ts 와 같은 방식). 새 창은 Windows 에서만 열 수 있다.
+   * 이전 구현은 install.sh 를 내려받기(curl -o)만 하고 실행하지 않았다 → Windows 는 install.ps1 실행으로 바꾸고,
+   * 그 밖의 OS 는 창을 열 수 없으므로 터미널에서 실행할 전체 설치 명령을 안내한다.
+   */
   async startInstall(): Promise<SetupLaunchResult> {
+    if (!IS_WIN) {
+      return { started: false, message: `이 서버에서는 새 터미널 창을 열 수 없습니다. 서버 터미널(SSH)에서 직접 실행하거나 백그라운드 설치를 사용하세요: ${INSTALL_CMD}` };
+    }
     return guardedLaunch(
       'antigravity-install',
-      {
-        title: 'Antigravity 설치',
-        file: 'curl',
-        args: ['-fsSL', 'https://antigravity.google/cli/install.sh', '-o', path.join(os.tmpdir(), 'aiagent-agy-install.sh')],
-      },
-      '새 창에서 Antigravity CLI 설치를 시작했습니다.',
+      { title: 'Antigravity 설치', file: powershellPath(), args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', INSTALL_PS] },
+      `새 창에서 Antigravity CLI 공식 설치 스크립트(${INSTALL_PS})를 실행했습니다. "완료"가 보이면 창을 닫고 로그인 버튼을 누르세요.`,
       'Antigravity 설치 창이 이미 열려 있습니다.',
     );
   },

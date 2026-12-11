@@ -87,8 +87,23 @@ function geminiEnv(extra?: { forLogin?: boolean }): NodeJS.ProcessEnv {
 
 const RETIRED_RE = /no longer supported for Gemini Code Assist for individuals|migrate to the Antigravity/i;
 const RETIRED_MSG =
-  'Google 이 개인 계정용 무료 Gemini CLI(Gemini Code Assist for individuals) 지원을 종료했습니다 (로그인은 되지만 사용이 거부됨, Antigravity 로 이전 안내). ' +
-  'Google Cloud 프로젝트가 있으면 서버 환경변수 GOOGLE_CLOUD_PROJECT 를 설정해 볼 수 있지만(요금이 부과될 수 있음), 그렇지 않으면 Gemini 에이전트를 끄세요.';
+  'Gemini CLI 는 개인 Google 계정 지원이 종료되었습니다 (Google 로그인은 되지만 "Gemini Code Assist for individuals" 사용이 거부됨). ' +
+  '같은 Google 계정으로 Antigravity 에이전트를 사용하세요 (에이전트 목록에서 Antigravity 설치·로그인 후 켜기). Gemini 에이전트는 꺼 두는 것을 권장합니다. ' +
+  '(Google Cloud 프로젝트가 있으면 서버 환경변수 GOOGLE_CLOUD_PROJECT 를 설정해 계속 쓸 수도 있지만 요금이 부과될 수 있습니다.)';
+const RETIRED_DETAIL = '개인 계정 지원 종료 — Antigravity 를 사용하세요';
+
+/**
+ * 개인 계정 거부를 실제로 본 시점의 oauth_creds.json 수정 시각. 로그인 파일만으로는 "사용 가능"으로 보이므로,
+ * 거부를 한 번 확인하면 같은 자격 증명이 유지되는 동안 가용성에서 "사용 불가"로 표시한다.
+ * 메모리에만 두므로 서버를 재시작하거나 다시 로그인하면(파일 시각 변경) 풀린다.
+ */
+let retiredCredsMtime: number | null = null;
+function markRetired() {
+  retiredCredsMtime = fileMtime(path.join(geminiAuthConfig().dir, 'oauth_creds.json'));
+}
+function isMarkedRetired(credPath: string): boolean {
+  return retiredCredsMtime !== null && fileMtime(credPath) === retiredCredsMtime;
+}
 
 const INSTALL_CMD = 'npm i -g @google/gemini-cli';
 const LOGIN_CMD = 'gemini   (실행 후 "Login with Google" 선택)';
@@ -133,7 +148,9 @@ async function geminiSetup(): Promise<AgentSetup> {
   switch (selected) {
     case 'oauth-personal': {
       if (process.env.GEMINI_FORCE_ENCRYPTED_FILE_STORAGE === 'true') return { installed: true, auth: 'unknown', authDetail: 'Google 계정 (키체인 저장)', ...base };
-      const has = existsSync(path.join(dir, 'oauth_creds.json'));
+      const credPath = path.join(dir, 'oauth_creds.json');
+      const has = existsSync(credPath);
+      if (has && isMarkedRetired(credPath)) return { installed: true, auth: 'needed', authDetail: RETIRED_DETAIL, ...base };
       return has
         ? { installed: true, auth: 'ok', authDetail: 'Google 계정 로그인', ...base }
         : { installed: true, auth: 'needed', authDetail: 'Google 로그인 정보 없음', ...base };
@@ -159,7 +176,10 @@ export const geminiAdapter: AgentAdapter = {
   color: '#4285f4',
 
   async checkAvailability(): Promise<Availability> {
-    return availabilityFromSetup(await geminiSetup(), 'Gemini');
+    const s = await geminiSetup();
+    // 개인 계정 거부가 확인된 경우 "로그인 버튼을 누르세요"는 해결책이 아니므로 별도 안내
+    if (s.authDetail === RETIRED_DETAIL) return { available: false, reason: `Gemini 사용 불가 — ${RETIRED_DETAIL}` };
+    return availabilityFromSetup(s, 'Gemini');
   },
 
   checkSetup: () => geminiSetup(),
@@ -230,7 +250,10 @@ export const geminiAdapter: AgentAdapter = {
       const common = commonFailure(r, 'Gemini 로그인');
       if (common) return common;
       const credsUpdated = fileMtime(credPath) !== before && existsSync(credPath);
-      if (RETIRED_RE.test(r.log)) return { ok: false, message: (credsUpdated ? 'Google 로그인은 완료됐지만 사용할 수 없습니다: ' : '') + RETIRED_MSG };
+      if (RETIRED_RE.test(r.log)) {
+        markRetired();
+        return { ok: false, message: (credsUpdated ? 'Google 로그인은 완료됐지만 사용할 수 없습니다: ' : '') + RETIRED_MSG };
+      }
       if (r.code === 0) return { ok: true, message: 'Gemini 로그인 완료 (Google 계정).' };
       if (credsUpdated) return { ok: false, message: `Google 로그인은 저장됐지만 확인 요청이 실패했습니다 (종료 코드 ${r.code}). 로그를 확인하세요.` };
       if (/manual authorization is required|no_browser|failed to open browser/i.test(r.log)) {
@@ -316,7 +339,20 @@ export const geminiAdapter: AgentAdapter = {
     if (res.spawnError) throw friendlyError('Gemini', res.spawnError.message, HINTS);
     if (res.timedOut) throw friendlyError('Gemini', res.stderrTail, HINTS, { timedOut: true, timeoutMs: limit });
     if (!gotResult || !resultOk || (res.code !== 0 && res.code !== null)) {
-      if (RETIRED_RE.test(errorText + res.stderrTail)) throw new Error(RETIRED_MSG);
+      // 개인 계정 거부("This client is no longer supported for Gemini Code Assist for individuals …")는
+      // 일반 인증 오류로 분류되면 "다시 로그인하세요"라는 잘못된 안내가 나가므로 먼저 따로 처리한다.
+      // 이 메시지는 JSON 이 아닌 일반 텍스트로 stdout 에 찍힐 수도 있어 stdout 꼬리도 본다.
+      const all = [errorText, res.stderrTail, res.stdoutTail].join('\n');
+      if (RETIRED_RE.test(all)) {
+        markRetired();
+        throw friendlyError('Gemini', [errorText, res.stderrTail].filter(Boolean).join('\n') || all, {
+          auth: RETIRED_MSG,
+          quota: RETIRED_MSG,
+          model: RETIRED_MSG,
+          network: RETIRED_MSG,
+          other: RETIRED_MSG,
+        });
+      }
       const codeNote = res.code != null && EXIT_CODES[res.code] ? `exit ${res.code} (${EXIT_CODES[res.code]})` : `exit ${res.code}`;
       throw friendlyError('Gemini', [errorText, res.stderrTail, codeNote].filter(Boolean).join('\n'), HINTS);
     }
