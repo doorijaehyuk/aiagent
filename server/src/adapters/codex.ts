@@ -7,8 +7,8 @@
  *   - read-only 샌드박스 + approval never = 쓰기/명령은 거부되고 승인 대기로 멈추지 않음
  *   - --json 은 JSONL 이벤트를 내보내지만 텍스트 델타는 없고 완성된 item만 온다.
  *     중간 해설(도구 호출 전 메시지)을 배제하려고 마지막 agent_message만 턴 종료 시 내보낸다.
- *   - defaultModel은 두지 않는다(사용자 ~/.codex/config.toml 존중). 그 모델이 거부되면(model_not_found)
- *     CODEX_FALLBACK_MODEL(기본 gpt-5.6-terra)로 한 번 자동 재시도한다.
+ *   - 기본 모델은 gpt-6.2-sol, 추론 강도는 medium (에이전트 설정의 모델 / CODEX_REASONING_EFFORT 로 변경).
+ *     모델이 거부되면(model_not_found) CODEX_FALLBACK_MODEL(기본 gpt-5.6-terra)로 한 번 자동 재시도한다.
  *   - ENABLE_PAID_API_AGENTS=1 이 아니면 OPENAI_API_KEY/CODEX_API_KEY 를 자식 env에서 제거.
  */
 import type { AgentAdapter, AgentChunk, AgentRequest, Availability, SetupOutcome } from './types';
@@ -85,6 +85,7 @@ export const codexAdapter: AgentAdapter = {
   name: 'Codex',
   provider: 'openai',
   kind: 'cli',
+  defaultModel: 'gpt-6.2-sol',
   color: '#10a37f',
 
   async checkAvailability(): Promise<Availability> {
@@ -205,8 +206,9 @@ async function runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | 
       '-C', req.workdir,
     ];
     if (model) args.push('-m', model);
-    const effort = process.env.CODEX_REASONING_EFFORT?.trim();
-    if (effort && /^[a-z]+$/.test(effort)) args.push('-c', `model_reasoning_effort="${effort}"`);
+    // 추론 강도: 기본 medium. CODEX_REASONING_EFFORT 로 바꾸고, off 면 넘기지 않는다(~/.codex/config.toml 값 사용).
+    const effort = (process.env.CODEX_REASONING_EFFORT?.trim() || 'medium').toLowerCase();
+    if (effort !== 'off' && /^[a-z]+$/.test(effort)) args.push('-c', `model_reasoning_effort="${effort}"`);
     args.push('-');
 
     const limit = timeoutMs();

@@ -4,7 +4,7 @@
  * 호출: claude -p --output-format stream-json --verbose --include-partial-messages
  *              --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config
  *              --no-session-persistence --disable-slash-commands
- *              --system-prompt <방 규칙> [--model <model>]        (대화 기록은 stdin)
+ *              --system-prompt <방 규칙> [--model <model>] [--effort <level>]        (대화 기록은 stdin)
  *   - -p(print) = 비대화형 1회 실행. dontAsk = 미리 허용되지 않은 도구는 묻지 않고 거부.
  *   - 도구는 읽기 전용(Read/Grep/Glob)만 노출. bypassPermissions 류 플래그는 쓰지 않는다.
  *   - --system-prompt 로 코딩 에이전트 기본 프롬프트를 단체 채팅 규칙으로 대체.
@@ -120,6 +120,7 @@ export const claudeAdapter: AgentAdapter = {
   name: 'Claude',
   provider: 'anthropic',
   kind: 'cli',
+  defaultModel: 'claude-opus-5-5',
   color: '#d97757',
 
   async checkAvailability(): Promise<Availability> {
@@ -227,6 +228,9 @@ export const claudeAdapter: AgentAdapter = {
     ];
     if (sysAsArg) args.push('--system-prompt', system);
     if (req.model) args.push('--model', req.model);
+    // 추론 강도: 기본 medium. CLAUDE_EFFORT 로 바꾸고, off 면 플래그를 넘기지 않는다(CLI 기본값).
+    const effort = (process.env.CLAUDE_EFFORT?.trim() || 'medium').toLowerCase();
+    if (/^(low|medium|high|xhigh|max)$/.test(effort)) args.push('--effort', effort);
 
     const limit = timeoutMs();
     const run = runCli({
