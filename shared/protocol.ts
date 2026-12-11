@@ -19,6 +19,16 @@ export interface AgentInfo {
   provider: string;
   kind: AgentKind;
   model?: string;
+  /** 어댑터 기본 모델 (사용자가 따로 고르지 않았을 때 쓰는 값. 없으면 CLI 자체 설정을 따름) */
+  defaultModel?: string;
+  /** 설정 화면에서 고를 수 있는 모델 목록 (그 밖의 이름은 직접 입력) */
+  modelOptions?: string[];
+  /** 지금 적용되는 추론 강도 (지원하지 않는 에이전트면 없음) */
+  effort?: string;
+  /** 어댑터 기본 추론 강도 */
+  defaultEffort?: string;
+  /** 고를 수 있는 추론 강도 목록 (없으면 강도 설정을 지원하지 않음) */
+  effortOptions?: string[];
   /** 말풍선/아바타 색 (hex) */
   color: string;
   /** 지금 호출 가능한지 (CLI 설치 여부, API 키 유무 등) */
@@ -209,7 +219,10 @@ export interface VersionInfo {
 export interface UpdateAgentBody {
   name?: string;
   enabled?: boolean;
+  /** 빈 문자열이면 기본 모델로 되돌린다 */
   model?: string;
+  /** 추론 강도. 빈 문자열이면 기본값으로 되돌린다. AgentInfo.effortOptions 중 하나여야 한다. */
+  effort?: string;
   systemPrompt?: string;
   color?: string;
 }

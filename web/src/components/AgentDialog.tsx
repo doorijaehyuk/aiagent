@@ -7,6 +7,10 @@ import { entryRunning, setupView, useSetup } from '../lib/setup';
 import { CREDENTIAL_NOTE, ManualCommands, SetupButton, SetupStatusLine } from './Setup';
 import { Avatar, GithubMark, Icon, KindBadge, Modal, Spinner, Switch } from './ui';
 
+const CUSTOM = '__custom__';
+const EFFORT_LABELS: Record<string, string> = { minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
+const effortLabel = (x: string) => (EFFORT_LABELS[x] ? `${EFFORT_LABELS[x]} (${x})` : x);
+
 const SWATCHES = ['#10a37f', '#4285f4', '#d97757', '#0866ff', '#e0457b', '#8b5cf6', '#f59e0b', '#14b8a6', '#64748b'];
 
 function ConnectionBlock({ agent }: { agent: AgentInfo }) {
@@ -49,14 +53,21 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
   const live = useStore((s) => s.agents.find((a) => a.id === agent.id)) ?? agent;
 
   const [name, setName] = useState(agent.name);
-  const [model, setModel] = useState('');
+  // 모델: '' = 기본값, CUSTOM = 직접 입력, 그 밖 = 고른 모델 이름
+  const initialModel = agent.model && agent.model !== agent.defaultModel ? agent.model : '';
+  const modelChoices = [...new Set([...(agent.modelOptions ?? []), ...(initialModel ? [initialModel] : [])])].filter(
+    (m) => m !== agent.defaultModel,
+  );
+  const [modelChoice, setModelChoice] = useState(initialModel);
+  const [customModel, setCustomModel] = useState('');
+  const initialEffort = agent.effort && agent.effort !== agent.defaultEffort ? agent.effort : '';
+  const [effort, setEffort] = useState(initialEffort);
   const [prompt, setPrompt] = useState(agent.systemPrompt ?? '');
   const [color, setColor] = useState(safeColor(agent.color));
   const [enabled, setEnabled] = useState(agent.enabled);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [resetModel, setResetModel] = useState(false);
   const guest = agent.kind === 'guest';
 
   const save = async () => {
@@ -64,8 +75,10 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
     const body: UpdateAgentBody = {};
     if (name.trim() !== agent.name) body.name = name.trim();
     if (!guest) {
-      if (model.trim() && model.trim() !== agent.model) body.model = model.trim();
-      else if (resetModel && agent.model) body.model = ''; // 빈 문자열 = 기본 모델로
+      const chosen = modelChoice === CUSTOM ? customModel.trim() : modelChoice;
+      // 직접 입력을 골라 놓고 비워 두면 바꾸지 않는다. 빈 문자열 = 기본 모델로
+      if (!(modelChoice === CUSTOM && !chosen) && chosen !== initialModel) body.model = chosen;
+      if (agent.effortOptions?.length && effort !== initialEffort) body.effort = effort;
       if (prompt !== (agent.systemPrompt ?? '')) body.systemPrompt = prompt;
     }
     if (color.toLowerCase() !== (agent.color ?? '').toLowerCase()) body.color = color;
@@ -170,34 +183,48 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
           </div>
         ) : (
           <>
-            <label className="field">
-              <span className="label">모델</span>
-              <div className="gh-link-row">
+            <div className="field-row">
+              <label className="field grow">
+                <span className="label">모델</span>
+                <select value={modelChoice} onChange={(e) => setModelChoice(e.target.value)}>
+                  <option value="">{agent.defaultModel ? `기본값 (${agent.defaultModel})` : '기본값 (CLI 설정을 따름)'}</option>
+                  {modelChoices.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                  <option value={CUSTOM}>직접 입력…</option>
+                </select>
+              </label>
+              {!!agent.effortOptions?.length && (
+                <label className="field">
+                  <span className="label">추론 강도</span>
+                  <select value={effort} onChange={(e) => setEffort(e.target.value)}>
+                    <option value="">{agent.defaultEffort ? `기본값 (${effortLabel(agent.defaultEffort)})` : '기본값 (CLI 설정을 따름)'}</option>
+                    {agent.effortOptions
+                      .filter((x) => x !== agent.defaultEffort)
+                      .map((x) => (
+                        <option key={x} value={x}>
+                          {effortLabel(x)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {modelChoice === CUSTOM && (
+              <label className="field">
                 <input
-                  value={model}
-                  onChange={(e) => {
-                    setModel(e.target.value);
-                    setResetModel(false);
-                  }}
-                  placeholder={resetModel ? '기본 모델 (저장 시 초기화)' : live.model || '기본 모델'}
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  placeholder="모델 이름을 정확히 입력 (예: CLI 의 모델 목록에 보이는 이름)"
                   spellCheck={false}
+                  maxLength={200}
+                  aria-label="모델 이름 직접 입력"
                 />
-                {live.model && (
-                  <button
-                    type="button"
-                    className={cx('btn ghost sm', resetModel && 'on')}
-                    onClick={() => {
-                      setModel('');
-                      setResetModel(true);
-                    }}
-                    title="지정한 모델을 지우고 기본 모델을 사용합니다"
-                  >
-                    기본값으로
-                  </button>
-                )}
-              </div>
-              <small className="hint">비워 두면 현재 모델을 유지합니다.</small>
-            </label>
+                <small className="hint">CLI 가 이 이름을 받아들이지 않으면 응답할 때 오류가 납니다.</small>
+              </label>
+            )}
             <label className="field">
               <span className="label">역할 / 시스템 프롬프트</span>
               <textarea

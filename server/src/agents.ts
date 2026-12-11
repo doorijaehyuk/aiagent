@@ -101,6 +101,15 @@ export class AgentRegistry {
     };
     const model = o.model ?? a.defaultModel;
     if (model) info.model = model;
+    if (a.defaultModel) info.defaultModel = a.defaultModel;
+    if (a.modelOptions?.length) info.modelOptions = [...a.modelOptions];
+    if (a.effortOptions?.length) {
+      info.effortOptions = [...a.effortOptions];
+      if (a.defaultEffort) info.defaultEffort = a.defaultEffort;
+      // 저장된 값이 더 이상 지원되지 않으면 기본값으로
+      const effort = o.effort && a.effortOptions.includes(o.effort) ? o.effort : a.defaultEffort;
+      if (effort) info.effort = effort;
+    }
     if (!av) info.unavailableReason = '가용성 확인 중';
     else if (!av.available) info.unavailableReason = av.reason ?? '사용할 수 없음';
     const setup = this.setups.get(id);
@@ -209,6 +218,10 @@ export class AgentRegistry {
     if (body.model !== undefined) {
       if (body.model.trim()) o.model = body.model.trim();
       else delete o.model;
+    }
+    if (body.effort !== undefined) {
+      if (body.effort.trim()) o.effort = body.effort.trim();
+      else delete o.effort;
     }
     if (body.systemPrompt !== undefined) {
       if (body.systemPrompt.trim()) o.systemPrompt = body.systemPrompt;

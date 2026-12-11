@@ -10,6 +10,7 @@ export interface AgentOverride {
   name?: string;
   enabled?: boolean;
   model?: string;
+  effort?: string;
   systemPrompt?: string;
   color?: string;
 }
@@ -131,6 +132,7 @@ export class Store {
       github_since: 'TEXT',
     });
     this.addColumns('messages', { author_name: 'TEXT', source: 'TEXT', external_url: 'TEXT' });
+    this.addColumns('agent_settings', { effort: 'TEXT' });
     this.purgeRetiredAgents(dbPath);
   }
 
@@ -399,6 +401,7 @@ export class Store {
       if (r.name != null) o.name = String(r.name);
       if (r.enabled != null) o.enabled = Number(r.enabled) !== 0;
       if (r.model != null) o.model = String(r.model);
+      if (r.effort != null) o.effort = String(r.effort);
       if (r.system_prompt != null) o.systemPrompt = String(r.system_prompt);
       if (r.color != null) o.color = String(r.color);
       out.set(String(r.id), o);
@@ -409,9 +412,9 @@ export class Store {
   saveAgentOverride(id: string, o: AgentOverride) {
     this.db
       .prepare(
-        `INSERT INTO agent_settings (id, name, enabled, model, system_prompt, color) VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO agent_settings (id, name, enabled, model, system_prompt, color, effort) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, enabled = excluded.enabled, model = excluded.model,
-           system_prompt = excluded.system_prompt, color = excluded.color`,
+           system_prompt = excluded.system_prompt, color = excluded.color, effort = excluded.effort`,
       )
       .run(
         id,
@@ -420,6 +423,7 @@ export class Store {
         o.model ?? null,
         o.systemPrompt ?? null,
         o.color ?? null,
+        o.effort ?? null,
       );
   }
 }

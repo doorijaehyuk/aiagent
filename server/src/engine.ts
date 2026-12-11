@@ -421,6 +421,7 @@ export class Engine {
     if (room.topic) req.topic = room.topic;
     if (info.systemPrompt) req.systemPrompt = info.systemPrompt;
     if (info.model) req.model = info.model;
+    if (info.effort) req.effort = info.effort;
 
     const timer = setTimeout(() => {
       turn.timedOut = true;

@@ -80,12 +80,22 @@ function unwrapMessage(msg: unknown): string {
   return msg;
 }
 
+const EFFORTS = ['minimal', 'low', 'medium', 'high'];
+/** 기본 추론 강도: medium. CODEX_REASONING_EFFORT 로 바꾸고, off 면 넘기지 않는다(~/.codex/config.toml 값 사용). 대시보드에서 고른 값이 우선한다. */
+function defaultEffort(): string | undefined {
+  const v = (process.env.CODEX_REASONING_EFFORT?.trim() || 'medium').toLowerCase();
+  return EFFORTS.includes(v) ? v : undefined;
+}
+
 export const codexAdapter: AgentAdapter = {
   id: 'codex',
   name: 'Codex',
   provider: 'openai',
   kind: 'cli',
   defaultModel: 'gpt-6.2-sol',
+  modelOptions: ['gpt-6.2-sol', 'gpt-5.6-terra'],
+  effortOptions: EFFORTS,
+  defaultEffort: defaultEffort(),
   color: '#10a37f',
 
   async checkAvailability(): Promise<Availability> {
@@ -206,9 +216,8 @@ async function runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | 
       '-C', req.workdir,
     ];
     if (model) args.push('-m', model);
-    // 추론 강도: 기본 medium. CODEX_REASONING_EFFORT 로 바꾸고, off 면 넘기지 않는다(~/.codex/config.toml 값 사용).
-    const effort = (process.env.CODEX_REASONING_EFFORT?.trim() || 'medium').toLowerCase();
-    if (effort !== 'off' && /^[a-z]+$/.test(effort)) args.push('-c', `model_reasoning_effort="${effort}"`);
+    const effort = req.effort;
+    if (effort && EFFORTS.includes(effort)) args.push('-c', `model_reasoning_effort="${effort}"`);
     args.push('-');
 
     const limit = timeoutMs();

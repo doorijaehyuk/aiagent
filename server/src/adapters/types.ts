@@ -31,6 +31,8 @@ export interface AgentRequest {
   systemPrompt?: string;
   /** 사용자 지정 모델 (없으면 어댑터 defaultModel) */
   model?: string;
+  /** 추론 강도 (사용자 지정 또는 어댑터 defaultEffort. 어댑터가 effortOptions 를 선언한 경우에만 온다) */
+  effort?: string;
   /** 중단 신호: abort되면 즉시 프로세스/요청을 정리하고 종료할 것 */
   signal: AbortSignal;
   /** CLI 에이전트가 작업 디렉터리로 쓸 격리 폴더 (서버가 방마다 만들어 줌) */
@@ -68,6 +70,11 @@ export interface AgentAdapter {
   readonly provider: string;
   readonly kind: AgentKind;
   readonly defaultModel?: string;
+  /** 설정 화면에 보여 줄 모델 후보 (사용자는 이 밖의 이름도 직접 입력할 수 있다) */
+  readonly modelOptions?: string[];
+  /** 지원하는 추론 강도. 선언하면 설정 화면에 강도 선택이 나오고 AgentRequest.effort 로 전달된다. */
+  readonly effortOptions?: string[];
+  readonly defaultEffort?: string;
   /** 기본 색 (hex) */
   readonly color: string;
   /**

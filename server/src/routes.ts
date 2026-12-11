@@ -160,6 +160,13 @@ export function registerRoutes(
     }
     const model = optString(o, 'model', { max: 200 });
     if (model !== undefined) body.model = model;
+    const effort = optString(o, 'effort', { max: 20 });
+    if (effort !== undefined) {
+      const allowed = agents.info(id)?.effortOptions ?? [];
+      if (effort.trim() && !allowed.includes(effort.trim()))
+        throw bad(allowed.length ? `'effort'는 ${allowed.join(', ')} 중 하나여야 합니다.` : `이 에이전트는 추론 강도 설정을 지원하지 않습니다.`);
+      body.effort = effort.trim();
+    }
     const sp = optString(o, 'systemPrompt', { max: 20_000 });
     if (sp !== undefined) body.systemPrompt = sp;
     const color = optString(o, 'color');

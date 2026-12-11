@@ -115,12 +115,22 @@ async function claudeSetup(): Promise<AgentSetup> {
   return { installed: true, auth: 'ok', authDetail: detail, ...base };
 }
 
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+/** 기본 추론 강도: medium. CLAUDE_EFFORT 로 바꾸고, off 면 플래그를 넘기지 않는다(Claude Code 기본값). 대시보드에서 고른 값이 우선한다. */
+function defaultEffort(): string | undefined {
+  const v = (process.env.CLAUDE_EFFORT?.trim() || 'medium').toLowerCase();
+  return EFFORTS.includes(v) ? v : undefined;
+}
+
 export const claudeAdapter: AgentAdapter = {
   id: 'claude',
   name: 'Claude',
   provider: 'anthropic',
   kind: 'cli',
   defaultModel: 'claude-opus-5-5',
+  modelOptions: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  effortOptions: EFFORTS,
+  defaultEffort: defaultEffort(),
   color: '#d97757',
 
   async checkAvailability(): Promise<Availability> {
@@ -228,9 +238,7 @@ export const claudeAdapter: AgentAdapter = {
     ];
     if (sysAsArg) args.push('--system-prompt', system);
     if (req.model) args.push('--model', req.model);
-    // 추론 강도: 기본 medium. CLAUDE_EFFORT 로 바꾸고, off 면 플래그를 넘기지 않는다(CLI 기본값).
-    const effort = (process.env.CLAUDE_EFFORT?.trim() || 'medium').toLowerCase();
-    if (/^(low|medium|high|xhigh|max)$/.test(effort)) args.push('--effort', effort);
+    if (req.effort && EFFORTS.includes(req.effort)) args.push('--effort', req.effort);
 
     const limit = timeoutMs();
     const run = runCli({

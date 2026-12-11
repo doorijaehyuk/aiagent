@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCliPrompt, createReplyFilter } from './prompt';
-import { cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs } from './cli-process';
+import { classifyError, cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import { availabilityFromSetup, commandFor, guardedLaunch } from './setup';
 
@@ -130,6 +130,9 @@ async function antigravitySetup(): Promise<AgentSetup> {
 export const antigravityAdapter: AgentAdapter = {
   id: 'antigravity',
   name: 'Antigravity',
+  // 기본 모델은 두지 않는다(agy 자체 설정). 아래 이름은 사용자가 말한 "Gemini 4 Neon" 의 추정 표기라서,
+  // agy 가 거부하면 send 가 모델 지정 없이 한 번 다시 시도한다. 다른 이름은 설정 화면에서 직접 입력.
+  modelOptions: ['gemini-4-neon'],
   provider: 'google',
   kind: 'cli',
   color: '#7c3aed',
@@ -251,6 +254,34 @@ export const antigravityAdapter: AgentAdapter = {
     const cmd = resolve();
     if (!cmd) throw new Error(`Antigravity CLI(agy)를 찾을 수 없습니다. \`${INSTALL_CMD}\`로 설치하세요.`);
 
+    // 지정한 모델을 agy 가 거부하면(이름이 다르거나 계정에서 못 쓰는 경우) 모델 지정 없이 한 번 다시 시도한다.
+    let yielded = false;
+    try {
+      for await (const chunk of runOnce(cmd, req, req.model)) {
+        yielded = true;
+        yield chunk;
+      }
+    } catch (e) {
+      if (!req.model || yielded || req.signal.aborted || !(e instanceof ModelRejected)) throw e instanceof ModelRejected ? e.cause : e;
+      console.warn(`[antigravity] 모델 '${req.model}' 을(를) 쓸 수 없어 agy 기본 모델로 다시 시도합니다.`);
+      try {
+        yield* runOnce(cmd, req, undefined);
+      } catch (e2) {
+        throw e2 instanceof ModelRejected ? e2.cause : e2;
+      }
+    }
+  },
+};
+
+/** 모델이 거부되어 실패했음을 알리는 내부 표시. cause 가 사용자에게 보여 줄 오류다. */
+class ModelRejected extends Error {
+  constructor(public override cause: Error) {
+    super(cause.message);
+  }
+}
+
+async function* runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | undefined): AsyncGenerator<AgentChunk> {
+  {
     const prompt = buildCliPrompt(req, { includeSystem: true });
     const input = JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
     const args = [
@@ -262,7 +293,7 @@ export const antigravityAdapter: AgentAdapter = {
       'plan',
       '--disable-slash-commands',
     ];
-    if (req.model) args.push('--model', req.model);
+    if (model) args.push('--model', model);
 
     const run = runCli({
       cmd,
@@ -307,12 +338,11 @@ export const antigravityAdapter: AgentAdapter = {
     if (req.signal.aborted || res.aborted) return;
     if (res.spawnError) throw friendlyError('Antigravity', res.spawnError.message, HINTS);
     if (!gotResult || !resultOk || (res.code !== 0 && res.code !== null)) {
-      throw friendlyError('Antigravity', [errorText, res.stderrTail, res.code != null ? `exit ${res.code}` : ''].filter(Boolean).join('\n'), HINTS, {
-        timedOut: res.timedOut,
-        timeoutMs: timeoutMs(),
-      });
+      const detail = [errorText, res.stderrTail, res.code != null ? `exit ${res.code}` : ''].filter(Boolean).join('\n');
+      const err = friendlyError('Antigravity', detail, HINTS, { timedOut: res.timedOut, timeoutMs: timeoutMs() });
+      throw !res.timedOut && classifyError(detail) === 'model' ? new ModelRejected(err) : err;
     }
     const rest = filter.flush();
     if (rest) yield { type: 'text', delta: rest };
-  },
-};
+  }
+}
