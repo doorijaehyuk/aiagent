@@ -1,0 +1,3 @@
+# Linux 서버에서 실행되는 배포 파일은 Windows 에서 체크아웃해도 LF 유지 (CRLF 면 bash/systemd 가 깨짐)
+*.sh text eol=lf
+deploy/*.service text eol=lf

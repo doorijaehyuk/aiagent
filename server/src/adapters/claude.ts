@@ -21,13 +21,17 @@ import { commonFailure, exclusive, installFailureMessage, runHidden } from './se
 import { buildCliPrompt, buildSystemPrompt, createReplyFilter } from './prompt';
 import { cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
-import { availabilityFromSetup, commandFor, guardedLaunch } from './setup';
+import { availabilityFromSetup, commandFor, guardedLaunch, headlessLoginMessage, isHeadlessServer } from './setup';
 
 const INSTALL_HINT =
-  'Claude Code CLI(claude)를 찾을 수 없습니다. PowerShell에서 `irm https://claude.ai/install.ps1 | iex` 또는 `npm i -g @anthropic-ai/claude-code`로 설치한 뒤 `claude`를 한 번 실행해 로그인하세요. 다른 위치에 설치했다면 CLAUDE_CLI_PATH에 claude.exe 경로를 지정하세요.';
+  process.platform === 'win32'
+    ? 'Claude Code CLI(claude)를 찾을 수 없습니다. PowerShell에서 `irm https://claude.ai/install.ps1 | iex` 또는 `npm i -g @anthropic-ai/claude-code`로 설치한 뒤 `claude`를 한 번 실행해 로그인하세요. 다른 위치에 설치했다면 CLAUDE_CLI_PATH에 claude.exe 경로를 지정하세요.'
+    : 'Claude Code CLI(claude)를 찾을 수 없습니다. 서버 터미널에서 `curl -fsSL https://claude.ai/install.sh | bash` 로 설치하고 `claude auth login --claudeai` 로 로그인하세요. 다른 위치에 설치했다면 CLAUDE_CLI_PATH에 실행 파일 경로를 지정하세요.';
 
 const HINTS = {
-  auth: 'Claude Code 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `claude auth login --claudeai`를 실행한 뒤 다시 시도하세요.',
+  auth: isHeadlessServer()
+    ? 'Claude Code 로그인이 필요합니다. 서버에 SSH 로 접속해 `claude auth login --claudeai` 를 실행한 뒤 다시 시도하세요.'
+    : 'Claude Code 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `claude auth login --claudeai`를 실행한 뒤 다시 시도하세요.',
   quota: 'Claude 사용량 한도에 도달했습니다. 한도가 초기화된 뒤 다시 시도하거나 요금제를 확인하세요.',
   model: 'Claude Code에서 이 모델을 사용할 수 없습니다. 에이전트 설정의 모델(예: sonnet, opus, claude-sonnet-5-5)을 확인하세요.',
 };
@@ -46,11 +50,10 @@ function resolve() {
         local && path.join(local, 'Programs', 'claude', 'claude.exe'),
       ]
     : [
+        // 공식 설치 스크립트(install.sh)는 ~/.local/bin/claude. 나머지 공통 위치(~/.npm-global/bin, nvm, /usr/local/bin …)는
+        // resolveCommand 가 POSIX 기본 후보(posixBinDirs)로 찾는다.
         path.join(home, '.local', 'bin', 'claude'),
         path.join(home, '.claude', 'local', 'claude'),
-        path.join(home, '.npm-global', 'bin', 'claude'),
-        '/usr/local/bin/claude',
-        '/opt/homebrew/bin/claude',
       ];
   return resolveCommand('claude', { envVar: 'CLAUDE_CLI_PATH', extraCandidates: extra.filter((x): x is string => !!x) });
 }
@@ -65,6 +68,17 @@ function childEnv(): NodeJS.ProcessEnv {
 const INSTALL_PS = 'irm https://claude.ai/install.ps1 | iex';
 const INSTALL_CMD = process.platform === 'win32' ? `PowerShell: ${INSTALL_PS}` : 'curl -fsSL https://claude.ai/install.sh | bash';
 const LOGIN_CMD = 'claude auth login --claudeai';
+/**
+ * 헤드리스 서버: SSH 터미널에서 같은 명령을 실행하면 로그인 주소가 출력된다. 내 PC 브라우저에서 열어 로그인하고,
+ * 페이지에 코드가 표시되면 터미널의 "Paste code here if prompted" 에 붙여 넣는다.
+ * (플래그는 claude 2.1.x 의 `claude auth login --help` 로 확인: --claudeai = 구독, --console = API 과금 → 쓰지 않음.)
+ */
+const headlessLogin = () =>
+  headlessLoginMessage(
+    'Claude',
+    LOGIN_CMD,
+    '출력된 주소를 내 PC 브라우저에서 열어 claude.ai 구독 계정으로 로그인하고, 코드가 표시되면 SSH 터미널에 붙여 넣으세요 (Console/API 로그인은 요금 부과).',
+  );
 
 /** 숨김 설치 명령 (셸 문자열 아님: powershell.exe 에 고정 인자 배열로 전달) */
 export function installSpec(): { file: string; args: string[] } {
@@ -79,7 +93,7 @@ export function installSpec(): { file: string; args: string[] } {
  */
 async function claudeSetup(): Promise<AgentSetup> {
   const cmd = resolve();
-  const base = { canLogin: true, canInstall: process.platform === 'win32', loginCommand: LOGIN_CMD, installCommand: INSTALL_CMD };
+  const base = { canLogin: !isHeadlessServer(), canInstall: process.platform === 'win32', loginCommand: LOGIN_CMD, installCommand: INSTALL_CMD };
   if (!cmd) return { installed: false, auth: 'unknown', ...base };
   if (cmd.viaCmd) base.canLogin = false;
   const s = await quickRun(cmd, ['auth', 'status', '--json'], 5000, childEnv());
@@ -115,6 +129,7 @@ export const claudeAdapter: AgentAdapter = {
   checkSetup: () => claudeSetup(),
 
   async startLogin(): Promise<SetupLaunchResult> {
+    if (isHeadlessServer()) return { started: false, message: headlessLogin() };
     const cmd = resolve();
     const c = cmd && commandFor(cmd, ['auth', 'login', '--claudeai']);
     if (!c) return { started: false, message: `Claude Code CLI를 찾을 수 없습니다. 먼저 설치하세요: ${INSTALL_CMD}` };
@@ -138,6 +153,7 @@ export const claudeAdapter: AgentAdapter = {
    */
   runLogin(onUpdate, signal): Promise<SetupOutcome> {
     return exclusive('claude', 'Claude 로그인/설치가 이미 진행 중입니다.', async () => {
+      if (isHeadlessServer()) return { ok: false, message: headlessLogin() };
       const cmd = resolve();
       const c = cmd && commandFor(cmd, ['auth', 'login', '--claudeai']);
       if (!c) return { ok: false, message: `Claude Code CLI가 설치되어 있지 않습니다. 먼저 설치하세요 (${INSTALL_CMD}).` };

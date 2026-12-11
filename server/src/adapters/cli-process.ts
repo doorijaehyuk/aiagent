@@ -8,7 +8,7 @@
  *  - 중단 시 taskkill /T /F 로 프로세스 트리 전체를 종료한다.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
@@ -62,8 +62,31 @@ function parseCmdShim(cmdPath: string): ResolvedCommand | null {
   return null;
 }
 
+/** POSIX: 실행 권한이 있는지 */
+function isExecutable(p: string): boolean {
+  try {
+    accessSync(p, fsConstants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function resolveFile(p: string): ResolvedCommand | null {
   if (!isFile(p)) return null;
+  if (!IS_WIN) {
+    // npm 전역 설치는 bin/<name> → ../lib/node_modules/<pkg>/…/cli.js 심볼릭 링크 (#!/usr/bin/env node).
+    // systemd 처럼 PATH 에 node 가 없을 수 있으므로 실제 대상이 JS 면 현재 node 로 직접 실행한다.
+    let real = p;
+    try {
+      real = realpathSync(p);
+    } catch {
+      /* 그대로 */
+    }
+    const rext = path.extname(real).toLowerCase();
+    if (rext === '.js' || rext === '.mjs' || rext === '.cjs') return { file: process.execPath, prefixArgs: [real], source: p };
+    return isExecutable(p) ? { file: p, prefixArgs: [], source: p } : null;
+  }
   const ext = path.extname(p).toLowerCase();
   if (IS_WIN && (ext === '.cmd' || ext === '.bat')) {
     return parseCmdShim(p) ?? { file: p, prefixArgs: [], source: p, viaCmd: true };
@@ -105,10 +128,51 @@ export function resolveCommand(name: string, opts: { envVar?: string; extraCandi
     const r = resolveFile(c);
     if (r) return r;
   }
+  if (!IS_WIN) {
+    for (const dir of posixBinDirs()) {
+      const r = resolveFile(path.join(dir, name));
+      if (r) return r;
+    }
+  }
   return null;
 }
 
 export const home = os.homedir();
+
+/**
+ * 브라우저를 띄울 수 없는 서버(헤드리스 Linux: DISPLAY/WAYLAND_DISPLAY 없음, systemd 서비스 포함)인지.
+ * 이 경우 대시보드의 로그인 버튼은 동작한 척하지 않고, SSH 에서 실행할 명령을 안내한다.
+ */
+export function isHeadlessServer(): boolean {
+  return process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY;
+}
+
+/**
+ * POSIX 에서 PATH 밖에 흔히 있는 CLI 설치 위치. systemd 서비스는 PATH 가 최소라 이 후보가 중요하다.
+ *  - ~/.local/bin (Claude 공식 설치 스크립트, pipx 등), ~/.npm-global/bin (사용자 npm prefix)
+ *  - 현재 node 옆 bin (nvm/공식 tarball 의 npm 전역 bin), $NPM_CONFIG_PREFIX/bin
+ *  - ~/.nvm/versions/node/<최신>/bin, ~/.volta/bin, /usr/local/bin, /usr/bin, /opt/homebrew/bin
+ */
+export function posixBinDirs(): string[] {
+  const dirs = [
+    path.join(home, '.local', 'bin'),
+    path.join(home, '.npm-global', 'bin'),
+    path.dirname(process.execPath),
+  ];
+  const prefix = process.env.NPM_CONFIG_PREFIX || process.env.npm_config_prefix;
+  if (prefix) dirs.push(path.join(prefix, 'bin'));
+  try {
+    const nvm = path.join(process.env.NVM_DIR || path.join(home, '.nvm'), 'versions', 'node');
+    const versions = readdirSync(nvm)
+      .filter((v) => /^v\d+/.test(v))
+      .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    for (const v of versions) dirs.push(path.join(nvm, v, 'bin'));
+  } catch {
+    /* nvm 없음 */
+  }
+  dirs.push(path.join(home, '.volta', 'bin'), '/usr/local/bin', '/usr/bin', '/opt/homebrew/bin');
+  return [...new Set(dirs)];
+}
 
 /** 유료(종량제) API 에이전트 사용 여부. 기본 꺼짐. */
 export function paidApiEnabled(): boolean {
@@ -172,13 +236,27 @@ export function killTree(child: ChildProcess) {
       child.kill();
     }
   } else {
+    // POSIX: spawn 시 detached:true 로 새 프로세스 그룹(pgid = pid)을 만들었다.
+    // 그룹 전체에 SIGTERM → 3초 뒤에도 남아 있으면 SIGKILL.
+    const pgid = child.pid;
     try {
-      process.kill(-child.pid, 'SIGKILL');
+      process.kill(-pgid, 'SIGTERM');
     } catch {
-      child.kill('SIGKILL');
+      child.kill('SIGTERM');
     }
+    const t = setTimeout(() => {
+      try {
+        process.kill(-pgid, 0); // 그룹이 남아 있는지 (없으면 ESRCH)
+        process.kill(-pgid, 'SIGKILL');
+      } catch {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }
+    }, KILL_GRACE_MS);
+    t.unref();
   }
 }
+
+const KILL_GRACE_MS = 3000;
 
 function tail(s: string, n = 1500) {
   return s.length > n ? s.slice(-n) : s;

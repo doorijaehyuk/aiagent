@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import type { Availability } from './types';
-import type { ResolvedCommand } from './cli-process';
+import { isHeadlessServer, type ResolvedCommand } from './cli-process';
 
 const IS_WIN = process.platform === 'win32';
 const RUNNER_PATH = fileURLToPath(new URL('./setup-runner.cjs', import.meta.url));
@@ -74,7 +74,10 @@ export function launchWindow(rawSpec: LaunchSpec): { ok: boolean; error?: string
     return { ok: true };
   }
   if (!IS_WIN) {
-    return { ok: false, error: '이 기능은 현재 Windows에서만 지원됩니다. 표시된 명령을 터미널에서 직접 실행하세요.' };
+    return {
+      ok: false,
+      error: `이 서버에서는 새 터미널 창을 열 수 없습니다 (Windows 전용 기능). 서버에 SSH 로 접속해 직접 실행하세요: ${displayCommand(spec.file, spec.args)}`,
+    };
   }
   if (!existsSync(RUNNER_PATH)) return { ok: false, error: `러너 파일이 없습니다: ${RUNNER_PATH}` };
   try {
@@ -110,9 +113,14 @@ export function guardedLaunch(key: string, spec: LaunchSpec, okMessage: string, 
 
 /** checkSetup 결과와 일치하는 checkAvailability 값 */
 export function availabilityFromSetup(s: AgentSetup, name: string): Availability {
-  if (!s.installed) return { available: false, reason: `${name} CLI 설치 필요 — 설치 버튼을 누르세요. (직접 설치: ${s.installCommand ?? '-'})` };
+  if (!s.installed) {
+    return s.canInstall
+      ? { available: false, reason: `${name} CLI 설치 필요 — 설치 버튼을 누르세요. (직접 설치: ${s.installCommand ?? '-'})` }
+      : { available: false, reason: `${name} CLI 설치 필요 — 서버 터미널(SSH)에서 직접 설치하세요: ${s.installCommand ?? '-'}` };
+  }
   if (s.auth === 'needed') {
-    return { available: false, reason: `${name} 로그인 필요 — 로그인 버튼을 누르세요.${s.authDetail ? ` (${s.authDetail})` : ''}` };
+    const how = s.canLogin ? '로그인 버튼을 누르세요.' : `서버에 SSH 로 접속해 \`${s.loginCommand ?? '-'}\` 를 실행하세요.`;
+    return { available: false, reason: `${name} 로그인 필요 — ${how}${s.authDetail ? ` (${s.authDetail})` : ''}` };
   }
   return { available: true };
 }
@@ -125,9 +133,30 @@ export function commandFor(cmd: ResolvedCommand, args: string[]): { file: string
   return { file: cmd.file, args: [...cmd.prefixArgs, ...args] };
 }
 
-/** `npm i -g <pkg>` 를 셸 없이: node 옆 npm-cli.js 로 실행 */
+/**
+ * `npm i -g <pkg>` 를 셸 없이: node 와 함께 설치된 npm-cli.js 로 실행.
+ *  - Windows: <node 폴더>/node_modules/npm
+ *  - POSIX:   <prefix>/lib/node_modules/npm (node = <prefix>/bin/node; NodeSource 는 /usr, nvm/tarball 은 그 폴더)
+ * POSIX 에서 전역 prefix 가 /usr 처럼 쓰기 불가면 EACCES 로 실패한다 → deploy/install-ubuntu.sh 가 ~/.npm-global 로 설정.
+ */
 export function npmGlobalInstall(pkg: string): { file: string; args: string[] } | null {
-  const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  if (!existsSync(npmCli)) return null;
+  const binDir = path.dirname(process.execPath);
+  const candidates = IS_WIN
+    ? [path.join(binDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')]
+    : [path.join(binDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'), '/usr/lib/node_modules/npm/bin/npm-cli.js', '/usr/local/lib/node_modules/npm/bin/npm-cli.js'];
+  const npmCli = candidates.map((c) => path.resolve(c)).find((c) => existsSync(c));
+  if (!npmCli) return null;
   return { file: process.execPath, args: [npmCli, 'install', '-g', pkg] };
+}
+
+export { isHeadlessServer };
+
+/** 헤드리스 서버에서 로그인 버튼을 눌렀을 때의 즉시 실패 안내 */
+export function headlessLoginMessage(name: string, sshCommand: string, extra?: string): string {
+  return (
+    `이 서버에는 화면(브라우저)이 없어 대시보드에서 ${name} 로그인을 진행할 수 없습니다. ` +
+    `내 PC에서 서버에 SSH 로 접속해 다음 명령을 실행하세요: ${sshCommand}` +
+    (extra ? ` — ${extra}` : '') +
+    ' 로그인 후 대시보드에서 상태를 새로고침하세요.'
+  );
 }

@@ -10,7 +10,7 @@
  */
 import { spawn } from 'node:child_process';
 import type { SetupOutcome, SetupUpdate } from './types';
-import { killTree, stripAnsi } from './cli-process';
+import { isHeadlessServer, killTree, stripAnsi } from './cli-process';
 
 export const SETUP_TIMEOUT_MS = 10 * 60_000;
 
@@ -64,6 +64,8 @@ export function allowedUrl(raw: string, hosts: string[]): string | null {
 export function openInBrowser(url: string, hosts: string[]): boolean {
   const ok = allowedUrl(url, hosts);
   if (!ok) return false;
+  // 헤드리스 Linux(화면 없음)에는 열 브라우저가 없다 — 연 척하지 않는다
+  if (isHeadlessServer()) return false;
   try {
     if (process.platform === 'win32') {
       const c = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', ok], { windowsHide: true, stdio: 'ignore', detached: true });
@@ -205,6 +207,9 @@ export function installFailureMessage(log: string, what: string): string {
     return `${what} 실패: 네트워크 연결 문제로 패키지를 받지 못했습니다. 인터넷/프록시 설정을 확인하고 다시 시도하세요.`;
   }
   if (/eacces|eperm|access is denied|액세스가 거부|permission denied|operation not permitted|ebusy/.test(t)) {
+    if (process.platform !== 'win32') {
+      return `${what} 실패: 권한 문제입니다 (npm 전역 폴더에 쓸 수 없음). 서버 터미널에서 \`npm config set prefix ~/.npm-global\` 로 사용자 폴더를 전역 위치로 지정한 뒤 다시 시도하세요 (deploy/install-ubuntu.sh 가 이 설정을 해 둡니다).`;
+    }
     return `${what} 실패: 권한 문제입니다. 해당 CLI가 실행 중이면 모두 종료한 뒤 다시 시도하고, 계속되면 관리자 권한 터미널에서 직접 설치하세요.`;
   }
   if (/execution ?policy|running scripts is disabled|스크립트를 실행할 수 없|unauthorizedaccess|psSecurityexception/i.test(log)) {

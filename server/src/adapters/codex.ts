@@ -14,12 +14,14 @@
 import type { AgentAdapter, AgentChunk, AgentRequest, Availability, SetupOutcome } from './types';
 import { commonFailure, exclusive, installFailureMessage, runHidden } from './setup-hidden';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
-import { availabilityFromSetup, commandFor, guardedLaunch, npmGlobalInstall } from './setup';
+import { availabilityFromSetup, commandFor, guardedLaunch, headlessLoginMessage, isHeadlessServer, npmGlobalInstall } from './setup';
 import { buildCliPrompt, createReplyFilter } from './prompt';
 import { classifyError, cliEnv, friendlyError, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
 
 const HINTS = {
-  auth: 'Codex 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `codex login`을 실행한 뒤 다시 시도하세요.',
+  auth: isHeadlessServer()
+    ? 'Codex 로그인이 필요합니다. 서버에 SSH 로 접속해 `codex login --device-auth` 를 실행한 뒤 다시 시도하세요.'
+    : 'Codex 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `codex login`을 실행한 뒤 다시 시도하세요.',
   quota: 'Codex 사용량 한도에 도달했습니다. 잠시 후 다시 시도하거나 ChatGPT 요금제를 확인하세요.',
   model:
     'Codex에서 이 모델을 사용할 수 없습니다. 에이전트 설정에서 사용 가능한 모델(예: gpt-5.6-terra)을 지정하거나 ~/.codex/config.toml 의 model 값을 확인하세요.',
@@ -30,7 +32,14 @@ function resolve() {
 }
 
 const INSTALL_CMD = 'npm i -g @openai/codex';
-const LOGIN_CMD = 'codex login';
+/**
+ * 헤드리스 서버(SSH)에서는 기기 코드 로그인: localhost:1455 콜백 없이, 출력된 주소를 내 PC 브라우저에서 열고 코드를 입력한다.
+ * (`--device-auth` 플래그는 codex-cli 0.144 의 `codex login --help` 로 확인.)
+ */
+const SSH_LOGIN_CMD = 'codex login --device-auth';
+const loginCmd = () => (isHeadlessServer() ? SSH_LOGIN_CMD : 'codex login');
+const headlessLogin = () =>
+  headlessLoginMessage('Codex', SSH_LOGIN_CMD, '출력되는 주소를 내 PC 브라우저에서 열고 ChatGPT 계정으로 로그인한 뒤 화면의 코드를 입력하세요.');
 
 /**
  * 로그인 상태: `codex login status` (모델 호출 없음, ~0.3초, ~/.codex/auth.json 기반).
@@ -39,7 +48,7 @@ const LOGIN_CMD = 'codex login';
  */
 async function codexSetup(): Promise<AgentSetup> {
   const cmd = resolve();
-  const base = { canLogin: true, canInstall: true, loginCommand: LOGIN_CMD, installCommand: INSTALL_CMD };
+  const base = { canLogin: !isHeadlessServer(), canInstall: true, loginCommand: loginCmd(), installCommand: INSTALL_CMD };
   if (!cmd) return { installed: false, auth: 'unknown', ...base };
   const s = await quickRun(cmd, ['login', 'status'], 5000, cliEnv(['OPENAI_API_KEY', 'CODEX_API_KEY']));
   if (s.timedOut || s.code === null) return { installed: true, auth: 'unknown', authDetail: '상태 확인 실패', ...base };
@@ -85,6 +94,7 @@ export const codexAdapter: AgentAdapter = {
   checkSetup: () => codexSetup(),
 
   async startLogin(): Promise<SetupLaunchResult> {
+    if (isHeadlessServer()) return { started: false, message: headlessLogin() };
     const cmd = resolve();
     const c = cmd && commandFor(cmd, ['login']);
     if (!c) return { started: false, message: `Codex CLI를 찾을 수 없습니다. 먼저 설치하세요: ${INSTALL_CMD}` };
@@ -102,6 +112,7 @@ export const codexAdapter: AgentAdapter = {
    */
   runLogin(onUpdate, signal): Promise<SetupOutcome> {
     return exclusive('codex', 'Codex 로그인/설치가 이미 진행 중입니다.', async () => {
+      if (isHeadlessServer()) return { ok: false, message: headlessLogin() };
       const cmd = resolve();
       const c = cmd && commandFor(cmd, ['login']);
       if (!c) return { ok: false, message: `Codex CLI가 설치되어 있지 않습니다. 먼저 설치하세요 (${INSTALL_CMD}).` };

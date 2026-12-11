@@ -5,6 +5,7 @@
  * 모든 GitHub 오류는 여기서 흡수하고 RoomGithubLink.error 로만 드러낸다. 토큰은 절대 로그/응답에 넣지 않는다.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -79,6 +80,10 @@ function resolveGhExe(): string | undefined {
       path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'GitHub CLI', 'gh.exe'),
       path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'GitHub CLI', 'gh.exe'),
     ])
+      if (fs.existsSync(p)) return p;
+  } else {
+    // systemd 서비스는 PATH 가 최소일 수 있다
+    for (const p of ['/usr/bin/gh', '/usr/local/bin/gh', path.join(os.homedir(), '.local', 'bin', 'gh'), '/opt/homebrew/bin/gh'])
       if (fs.existsSync(p)) return p;
   }
   return undefined;

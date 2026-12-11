@@ -13,7 +13,7 @@ import { GithubSync } from './github';
 import { Hub } from './hub';
 import { HttpError, registerRoutes } from './routes';
 import { tryServeStatic } from './static';
-import { isLoopbackOrigin, registerLocalOnlyGuard } from './security';
+import { isAllowedOrigin, registerLocalOnlyGuard } from './security';
 import { Store } from './store';
 import { SetupJobs } from './setup-jobs';
 
@@ -73,7 +73,7 @@ export async function createServer(opts: {
   });
 
   await app.register(cors, {
-    origin: (origin, cb) => cb(null, !origin || isLoopbackOrigin(origin)),
+    origin: (origin, cb) => cb(null, !origin || isAllowedOrigin(origin)),
     methods: ['GET', 'HEAD', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   });
   await app.register(websocket);

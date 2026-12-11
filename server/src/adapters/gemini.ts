@@ -21,14 +21,15 @@ function fileMtime(p: string): number | null {
 import { buildCliPrompt, createReplyFilter } from './prompt';
 import { cliEnv, friendlyError, home, packageVersion, paidApiEnabled, resolveCommand, runCli, timeoutMs } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
-import { availabilityFromSetup, commandFor, guardedLaunch, npmGlobalInstall } from './setup';
+import { availabilityFromSetup, commandFor, guardedLaunch, headlessLoginMessage, isHeadlessServer, npmGlobalInstall } from './setup';
 import { existsSync, readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 const HINTS = {
-  auth:
-    'Gemini CLI 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `gemini`를 실행해 "Login with Google"로 로그인한 뒤 다시 시도하세요.',
+  auth: isHeadlessServer()
+    ? 'Gemini CLI 로그인이 필요합니다. 서버에 SSH 로 접속해 `gemini`를 실행하고 "Login with Google"로 로그인(주소를 내 PC 브라우저에서 열고 코드 붙여 넣기)한 뒤 다시 시도하세요.'
+    : 'Gemini CLI 로그인이 필요합니다. 에이전트 목록의 로그인 버튼을 누르거나 터미널에서 `gemini`를 실행해 "Login with Google"로 로그인한 뒤 다시 시도하세요.',
   quota: 'Gemini 사용량 한도에 도달했습니다. 잠시 후 다시 시도하세요.',
   model: 'Gemini CLI에서 이 모델을 사용할 수 없습니다. 에이전트 설정의 모델을 바꾸거나 비워 두세요.',
 };
@@ -44,9 +45,10 @@ const EXIT_CODES: Record<number, string> = {
 
 function resolve() {
   const appdata = process.env.APPDATA;
+  // POSIX 의 ~/.npm-global/bin, nvm, /usr/local/bin 등은 resolveCommand 가 기본 후보(posixBinDirs)로 찾는다.
   return resolveCommand('gemini', {
     envVar: 'GEMINI_CLI_PATH',
-    extraCandidates: appdata ? [path.join(appdata, 'npm', 'gemini.cmd')] : [path.join(home, '.npm-global', 'bin', 'gemini')],
+    extraCandidates: process.platform === 'win32' && appdata ? [path.join(appdata, 'npm', 'gemini.cmd')] : [path.join(home, '.npm-global', 'bin', 'gemini')],
   });
 }
 
@@ -90,6 +92,19 @@ const RETIRED_MSG =
 
 const INSTALL_CMD = 'npm i -g @google/gemini-cli';
 const LOGIN_CMD = 'gemini   (실행 후 "Login with Google" 선택)';
+/**
+ * 헤드리스 Linux: gemini-cli 는 DISPLAY/WAYLAND_DISPLAY 가 없으면 브라우저를 열지 않고 수동 인증으로 전환한다
+ * (주소 출력 → "Enter the authorization code:" 입력. gemini-cli 0.73 번들의 shouldAttemptBrowserLaunch 로 확인).
+ * 숨김 실행에서는 코드를 입력할 방법이 없으므로 SSH 에서 직접 실행하도록 안내한다.
+ */
+const SSH_LOGIN_CMD = 'gemini   (실행 후 "Login with Google" 선택 → 출력된 주소를 내 PC 브라우저에서 열고, 받은 인증 코드를 붙여 넣기)';
+const loginCmd = () => (isHeadlessServer() ? SSH_LOGIN_CMD : LOGIN_CMD);
+const headlessLogin = () =>
+  headlessLoginMessage(
+    'Gemini',
+    'gemini',
+    '"Login with Google" 을 고르고(API 키/Vertex 선택 금지 — 요금 부과) 출력된 주소를 내 PC 브라우저에서 연 뒤, 받은 인증 코드를 SSH 터미널에 붙여 넣으세요. 끝나면 /quit 로 종료.',
+  );
 
 /**
  * 로그인 상태: CLI를 실행하지 않고(기동 15~20초) 로컬 파일만 본다. 토큰 내용은 읽지 않는다.
@@ -101,9 +116,9 @@ const LOGIN_CMD = 'gemini   (실행 후 "Login with Google" 선택)';
  */
 async function geminiSetup(): Promise<AgentSetup> {
   const cmd = resolve();
-  const base = { canLogin: true, canInstall: true, loginCommand: LOGIN_CMD, installCommand: INSTALL_CMD };
+  const base = { canLogin: !isHeadlessServer(), canInstall: true, loginCommand: loginCmd(), installCommand: INSTALL_CMD };
   if (!cmd) return { installed: false, auth: 'unknown', ...base };
-  if (!packageVersion(cmd) && !cmd.file.toLowerCase().endsWith('.exe')) {
+  if (!packageVersion(cmd) && process.platform === 'win32' && !cmd.file.toLowerCase().endsWith('.exe')) {
     // node 스크립트가 아닌데 실행 파일도 아니면 설치 상태가 애매함
     return { installed: true, auth: 'unknown', ...base };
   }
@@ -153,6 +168,7 @@ export const geminiAdapter: AgentAdapter = {
     // gemini-cli 에는 별도 login 하위 명령이 없다: 대화형으로 실행하면 첫 실행 시 인증 선택 화면이 뜬다.
     // 홈 폴더에서 실행하면 "폴더 신뢰" 대화상자가 먼저 떠서 혼란스러웠다 → 빈 임시 폴더 + --skip-trust,
     // GOOGLE_GENAI_USE_GCA=true 로 Google 로그인을 기본 방식으로 지정.
+    if (isHeadlessServer()) return { started: false, message: headlessLogin() };
     const cmd = resolve();
     const c = cmd && commandFor(cmd, ['--skip-trust']);
     if (!c) return { started: false, message: `Gemini CLI를 찾을 수 없습니다. 먼저 설치하세요: ${INSTALL_CMD}` };
@@ -186,6 +202,7 @@ export const geminiAdapter: AgentAdapter = {
    */
   runLogin(onUpdate, signal): Promise<SetupOutcome> {
     return exclusive('gemini', 'Gemini 로그인/설치가 이미 진행 중입니다.', async () => {
+      if (isHeadlessServer()) return { ok: false, message: headlessLogin() };
       const cmd = resolve();
       const c = cmd && commandFor(cmd, ['-p', 'Reply with exactly: OK', '--skip-trust', '--output-format', 'text']);
       if (!c) return { ok: false, message: `Gemini CLI가 설치되어 있지 않습니다. 먼저 설치하세요 (${INSTALL_CMD}).` };
