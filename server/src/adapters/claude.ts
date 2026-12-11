@@ -19,7 +19,7 @@ import path from 'node:path';
 import type { AgentAdapter, AgentChunk, AgentRequest, Availability, SetupOutcome } from './types';
 import { commonFailure, exclusive, installFailureMessage, runHidden } from './setup-hidden';
 import { buildCliPrompt, buildSystemPrompt, createReplyFilter } from './prompt';
-import { cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs } from './cli-process';
+import { cliEnv, friendlyError, home, modelOptions, quickRun, resolveCommand, runCli, timeoutMs } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import { availabilityFromSetup, commandFor, guardedLaunch, headlessLoginMessage, isHeadlessServer } from './setup';
 
@@ -128,7 +128,7 @@ export const claudeAdapter: AgentAdapter = {
   provider: 'anthropic',
   kind: 'cli',
   defaultModel: 'claude-opus-5-5',
-  modelOptions: ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  modelOptions: modelOptions(['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], 'CLAUDE_MODELS'),
   effortOptions: EFFORTS,
   defaultEffort: defaultEffort(),
   color: '#d97757',

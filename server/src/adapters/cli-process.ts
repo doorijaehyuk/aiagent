@@ -363,6 +363,18 @@ export async function quickRun(
   }
 }
 
+/**
+ * 설정 화면의 모델 목록: 기본 목록 + .env 의 쉼표 구분 목록(envVar). 화면에서는 목록에서만 고르므로,
+ * 새 모델 이름은 .env 에 적어 추가한다. 이름은 영문/숫자와 . _ - : / 만 허용한다.
+ */
+export function modelOptions(base: string[], envVar: string): string[] {
+  const extra = (process.env[envVar] ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => /^[A-Za-z0-9._:\/-]{1,100}$/.test(x));
+  return [...new Set([...base, ...extra])];
+}
+
 /* ---------------- 오류 메시지 ---------------- */
 
 export function stripAnsi(s: string) {

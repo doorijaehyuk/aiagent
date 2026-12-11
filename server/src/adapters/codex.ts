@@ -16,7 +16,7 @@ import { commonFailure, exclusive, installFailureMessage, runHidden } from './se
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import { availabilityFromSetup, commandFor, guardedLaunch, headlessLoginMessage, isHeadlessServer, npmGlobalInstall } from './setup';
 import { buildCliPrompt, createReplyFilter } from './prompt';
-import { classifyError, cliEnv, friendlyError, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
+import { classifyError, cliEnv, friendlyError, modelOptions, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
 
 const HINTS = {
   auth: isHeadlessServer()
@@ -93,7 +93,7 @@ export const codexAdapter: AgentAdapter = {
   provider: 'openai',
   kind: 'cli',
   defaultModel: 'gpt-6.2-sol',
-  modelOptions: ['gpt-6.2-sol', 'gpt-5.6-terra'],
+  modelOptions: modelOptions(['gpt-6.2-sol', 'gpt-5.6-terra'], 'CODEX_MODELS'),
   effortOptions: EFFORTS,
   defaultEffort: defaultEffort(),
   color: '#10a37f',

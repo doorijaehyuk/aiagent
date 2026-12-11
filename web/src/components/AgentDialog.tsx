@@ -7,7 +7,6 @@ import { entryRunning, setupView, useSetup } from '../lib/setup';
 import { CREDENTIAL_NOTE, ManualCommands, SetupButton, SetupStatusLine } from './Setup';
 import { Avatar, GithubMark, Icon, KindBadge, Modal, Spinner, Switch } from './ui';
 
-const CUSTOM = '__custom__';
 const EFFORT_LABELS: Record<string, string> = { minimal: '최소', low: '낮음', medium: '중간', high: '높음', xhigh: '매우 높음', max: '최대' };
 const effortLabel = (x: string) => (EFFORT_LABELS[x] ? `${EFFORT_LABELS[x]} (${x})` : x);
 
@@ -53,13 +52,12 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
   const live = useStore((s) => s.agents.find((a) => a.id === agent.id)) ?? agent;
 
   const [name, setName] = useState(agent.name);
-  // 모델: '' = 기본값, CUSTOM = 직접 입력, 그 밖 = 고른 모델 이름
+  // 모델: '' = 기본값, 그 밖 = 고른 모델 이름 (목록에서만 고른다)
   const initialModel = agent.model && agent.model !== agent.defaultModel ? agent.model : '';
   const modelChoices = [...new Set([...(agent.modelOptions ?? []), ...(initialModel ? [initialModel] : [])])].filter(
     (m) => m !== agent.defaultModel,
   );
   const [modelChoice, setModelChoice] = useState(initialModel);
-  const [customModel, setCustomModel] = useState('');
   const initialEffort = agent.effort && agent.effort !== agent.defaultEffort ? agent.effort : '';
   const [effort, setEffort] = useState(initialEffort);
   const [prompt, setPrompt] = useState(agent.systemPrompt ?? '');
@@ -75,9 +73,8 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
     const body: UpdateAgentBody = {};
     if (name.trim() !== agent.name) body.name = name.trim();
     if (!guest) {
-      const chosen = modelChoice === CUSTOM ? customModel.trim() : modelChoice;
-      // 직접 입력을 골라 놓고 비워 두면 바꾸지 않는다. 빈 문자열 = 기본 모델로
-      if (!(modelChoice === CUSTOM && !chosen) && chosen !== initialModel) body.model = chosen;
+      // 빈 문자열 = 기본 모델로
+      if (modelChoice !== initialModel) body.model = modelChoice;
       if (agent.effortOptions?.length && effort !== initialEffort) body.effort = effort;
       if (prompt !== (agent.systemPrompt ?? '')) body.systemPrompt = prompt;
     }
@@ -193,7 +190,6 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
                       {m}
                     </option>
                   ))}
-                  <option value={CUSTOM}>직접 입력…</option>
                 </select>
               </label>
               {!!agent.effortOptions?.length && (
@@ -212,19 +208,6 @@ export function AgentDialog({ agent, onClose }: { agent: AgentInfo; onClose: () 
                 </label>
               )}
             </div>
-            {modelChoice === CUSTOM && (
-              <label className="field">
-                <input
-                  value={customModel}
-                  onChange={(e) => setCustomModel(e.target.value)}
-                  placeholder="모델 이름을 정확히 입력 (예: CLI 의 모델 목록에 보이는 이름)"
-                  spellCheck={false}
-                  maxLength={200}
-                  aria-label="모델 이름 직접 입력"
-                />
-                <small className="hint">CLI 가 이 이름을 받아들이지 않으면 응답할 때 오류가 납니다.</small>
-              </label>
-            )}
             <label className="field">
               <span className="label">역할 / 시스템 프롬프트</span>
               <textarea

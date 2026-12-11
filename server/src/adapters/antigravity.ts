@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildCliPrompt, createReplyFilter } from './prompt';
-import { classifyError, cliEnv, friendlyError, home, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
+import { classifyError, cliEnv, friendlyError, home, modelOptions, quickRun, resolveCommand, runCli, timeoutMs, type ResolvedCommand } from './cli-process';
 import type { AgentSetup, SetupLaunchResult } from '../../../shared/protocol';
 import { availabilityFromSetup, commandFor, guardedLaunch } from './setup';
 
@@ -131,8 +131,8 @@ export const antigravityAdapter: AgentAdapter = {
   id: 'antigravity',
   name: 'Antigravity',
   // 기본 모델은 두지 않는다(agy 자체 설정). 아래 이름은 사용자가 말한 "Gemini 4 Neon" 의 추정 표기라서,
-  // agy 가 거부하면 send 가 모델 지정 없이 한 번 다시 시도한다. 다른 이름은 설정 화면에서 직접 입력.
-  modelOptions: ['gemini-4-neon'],
+  // agy 가 거부하면 send 가 모델 지정 없이 한 번 다시 시도한다. 다른 이름은 .env 의 AGY_MODELS 로 추가.
+  modelOptions: modelOptions(['gemini-4-neon'], 'AGY_MODELS'),
   provider: 'google',
   kind: 'cli',
   color: '#7c3aed',
