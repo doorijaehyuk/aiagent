@@ -6,6 +6,7 @@
     "dev:server": "npm --prefix server run dev",
     "dev:web": "npm --prefix web run dev",
     "build": "npm --prefix web run build",
-    "start": "npm --prefix web run build && npm --prefix server start"
+    "start": "npm --prefix web run build && npm --prefix server start",
+    "deploy:server": "ssh -o BatchMode=yes Owner@desktop-fosa19v \"powershell -NoProfile -ExecutionPolicy Bypass -File F:/aiagent/deploy/deploy-windows.ps1\""
   }
 }
