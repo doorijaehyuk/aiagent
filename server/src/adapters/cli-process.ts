@@ -8,7 +8,7 @@
  *  - 중단 시 taskkill /T /F 로 프로세스 트리 전체를 종료한다.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
-import { accessSync, constants as fsConstants, existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline';
@@ -43,7 +43,7 @@ function parseCmdShim(cmdPath: string): ResolvedCommand | null {
     return null;
   }
   const dir = path.dirname(cmdPath);
-  // 예: "%_prog%" --no-warnings=DEP0040 "%dp0%\node_modules\@google\gemini-cli\dist\index.js" %*
+  // 예: "%_prog%" --no-warnings=DEP0040 "%dp0%\node_modules\@openai\codex\bin\codex.js" %*
   const m = text.match(/"%_prog%"\s+((?:[^"\r\n]*?\s+)?)"%dp0%\\([^"\r\n]+)"\s+%\*/);
   if (m) {
     const target = path.join(dir, m[2]);
@@ -361,31 +361,6 @@ export async function quickRun(
   } catch (e) {
     return { ok: false, out: e instanceof Error ? e.message : String(e), stdout: '', code: null, timedOut: false };
   }
-}
-
-/**
- * node 스크립트로 해석된 CLI의 버전을 package.json에서 읽는다 (spawn 없음).
- * gemini-cli처럼 기동만 15~20초 걸리는 CLI의 가용성 검사용.
- */
-export function packageVersion(cmd: ResolvedCommand): string | null {
-  const script = cmd.prefixArgs.find((a) => /\.(c|m)?js$/i.test(a));
-  if (!script || !isFile(script)) return null;
-  let dir = path.dirname(script);
-  for (let i = 0; i < 5; i++) {
-    const pj = path.join(dir, 'package.json');
-    if (existsSync(pj)) {
-      try {
-        const v = JSON.parse(readFileSync(pj, 'utf8'))?.version;
-        if (typeof v === 'string') return v;
-      } catch {
-        /* 계속 */
-      }
-    }
-    const up = path.dirname(dir);
-    if (up === dir) break;
-    dir = up;
-  }
-  return null;
 }
 
 /* ---------------- 오류 메시지 ---------------- */

@@ -144,7 +144,8 @@ export class Engine {
   private routeMessage(room: Room, msg: Message, wasActive: boolean) {
     const notified = new Set<string>();
     const targets = this.callableTargets(room, msg.mentions, notified);
-    const callableMembers = room.agentIds.filter((id) => !this.agents.isGuest(id));
+    // 등록이 사라진 에이전트(예전에 있던 어댑터)가 방에 남아 있어도 없는 것으로 친다
+    const callableMembers = room.agentIds.filter((id) => this.agents.has(id) && !this.agents.isGuest(id));
     let initial: string[] | null = null;
     if (room.mode === 'auto') {
       if (callableMembers.length > 0) initial = targets;
@@ -165,6 +166,15 @@ export class Engine {
     const out: string[] = [];
     for (const id of ids) {
       if (!room.agentIds.includes(id)) continue;
+      if (!this.agents.has(id)) {
+        // 방에는 남아 있지만 더 이상 등록되지 않은 에이전트를 직접 부른 경우에만 알린다
+        const key = `gone:${id}`;
+        if (!notified.has(key)) {
+          notified.add(key);
+          this.postSystem(room.id, `'${id}' 에이전트는 더 이상 등록되어 있지 않아 응답할 수 없습니다. 방 설정에서 참여 AI를 바꿔 주세요.`);
+        }
+        continue;
+      }
       if (this.agents.isGuest(id)) {
         const key = `guest:${id}`;
         if (!room.github && !notified.has(key)) {
@@ -329,7 +339,7 @@ export class Engine {
     const n = room.agentIds.length;
     for (let k = 1; k <= n; k++) {
       const id = room.agentIds[(((rt.rrIndex + k) % n) + n) % n]!;
-      if (this.agents.isGuest(id)) continue; // 게스트는 라운드로빈에서 조용히 제외
+      if (!this.agents.has(id) || this.agents.isGuest(id)) continue; // 게스트와 등록이 사라진 에이전트는 라운드로빈에서 조용히 제외
       if (await this.checkEligible(room, rt, gen, id)) return id;
       if (rt.gen !== gen) return undefined;
     }
@@ -582,6 +592,7 @@ export class Engine {
       id,
       name: this.agents.info(id)?.name ?? id,
       aliases: this.agents.aliases(id),
+      gone: !this.agents.has(id),
     }));
   }
 

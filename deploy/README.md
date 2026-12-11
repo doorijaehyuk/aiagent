@@ -36,10 +36,9 @@ bash ~/aiagent/deploy/install-ubuntu.sh
 source ~/.profile                                  # ~/.local/bin, ~/.npm-global/bin 을 PATH 에 추가
 npm i -g @openai/codex                             # Codex
 curl -fsSL https://claude.ai/install.sh | bash     # Claude Code (공식 설치 스크립트 → ~/.local/bin/claude)
-npm i -g @google/gemini-cli                        # Gemini (선택)
 ```
 
-대시보드의 "설치" 버튼은 Codex/Gemini(npm) 만 지원합니다. Claude 는 위 명령으로 직접 설치하세요.
+대시보드의 "설치" 버튼은 Codex(npm) 와 Antigravity 만 지원합니다. Claude 는 위 명령으로 직접 설치하세요.
 
 ## 3. 로그인 (SSH 터미널에서)
 
@@ -50,7 +49,6 @@ npm i -g @google/gemini-cli                        # Gemini (선택)
 | --- | --- | --- |
 | Codex | `codex login --device-auth` | 출력된 주소를 PC 에서 열고 ChatGPT 계정으로 로그인 → 화면에 나온 코드 입력 |
 | Claude | `claude auth login --claudeai` | 출력된 주소를 PC 에서 열어 claude.ai **구독** 계정으로 로그인 → 코드가 표시되면 SSH 터미널에 붙여 넣기 |
-| Gemini | `gemini` | "Login with Google" 선택 → 출력된 주소를 PC 에서 열고 받은 인증 코드를 붙여 넣기 → `/quit` |
 
 - Claude 에서 `--console`(Anthropic Console) 로그인은 **API 사용량 요금**이 부과되니 쓰지 마세요.
 - Codex 기기 코드 로그인이 거부되면(계정/워크스페이스 설정에 따라 막혀 있을 수 있음) 대안으로,
@@ -126,7 +124,7 @@ sudo systemctl restart aiagent
 | `~/aiagent/data/app.db` | 방·메시지·에이전트 설정 (SQLite) |
 | `~/aiagent/data/workdirs/` | 방마다 CLI 가 쓰는 작업 폴더 |
 | `~/aiagent/.env` | 서버 설정 (권한 600, git 에 올리지 않음) |
-| `~/.codex`, `~/.claude`, `~/.gemini` | 각 CLI 의 로그인 정보 (CLI 가 관리) |
+| `~/.codex`, `~/.claude`, `~/.gemini`(Antigravity) | 각 CLI 의 로그인 정보 (CLI 가 관리) |
 
 백업은 서비스를 멈춘 뒤 `data/` 를 복사하세요: `sudo systemctl stop aiagent && tar czf aiagent-data.tgz -C ~/aiagent data && sudo systemctl start aiagent`.
 
@@ -134,7 +132,7 @@ sudo systemctl restart aiagent
 
 - **`x(Codex CLI 설치 필요 …)` 인데 설치했다** — systemd 는 로그인 셸의 PATH 를 쓰지 않습니다. 유닛의 PATH 에
   `~/.local/bin`, `~/.npm-global/bin` 이 들어 있고, 서버는 nvm(`~/.nvm/versions/node/*/bin`), `/usr/local/bin` 등도 찾습니다.
-  다른 곳에 설치했다면 `.env` 에 `CODEX_CLI_PATH=/절대/경로` (CLAUDE_CLI_PATH, GEMINI_CLI_PATH 도 같음).
+  다른 곳에 설치했다면 `.env` 에 `CODEX_CLI_PATH=/절대/경로` (CLAUDE_CLI_PATH, AGY_CLI_PATH 도 같음).
 - **`npm i -g` 가 EACCES** — `npm config get prefix` 가 `/usr` 이면 `npm config set prefix ~/.npm-global` (스크립트가 해 둠).
 - **포트 변경** — `.env` 에 `PORT=4400` 후 재시작, 터널도 `-L 4317:127.0.0.1:4400` 으로.
 - **.env 주의** — systemd 가 같은 파일을 읽으므로 `KEY=value # 주석` 처럼 줄 중간 주석을 쓰지 마세요.

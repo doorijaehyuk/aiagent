@@ -155,6 +155,11 @@ export function RoomDialog({
                         {a?.name ?? id} <span className="muted">@{id}</span>
                       </span>
                       {a?.kind === 'guest' && <KindBadge kind="guest" />}
+                      {!a && agents.length > 0 && (
+                        <span className="tag warn" title="더 이상 등록되어 있지 않은 에이전트입니다. 이 방에서 응답하지 않으니 빼도 됩니다.">
+                          제거됨
+                        </span>
+                      )}
                       {a && !a.available && (
                         <span className="tag warn" title={a.unavailableReason}>
                           사용 불가

@@ -61,11 +61,12 @@ export function registerRoutes(
     return room;
   };
 
-  const parseAgentIds = (v: unknown): string[] => {
+  /** keep: 이미 방에 있던 id 는 지금 등록되어 있지 않아도 그대로 둘 수 있다(제거된 어댑터가 남은 옛 방을 수정할 수 있게). */
+  const parseAgentIds = (v: unknown, keep: string[] = []): string[] => {
     if (!Array.isArray(v) || v.some((x) => typeof x !== 'string'))
       throw bad(`'agentIds'는 문자열 배열이어야 합니다.`);
     const ids = [...new Set(v as string[])];
-    const unknown = ids.filter((id) => !agents.has(id));
+    const unknown = ids.filter((id) => !agents.has(id) && !keep.includes(id));
     if (unknown.length) throw bad(`알 수 없는 에이전트: ${unknown.join(', ')}`);
     return ids;
   };
@@ -205,7 +206,7 @@ export function registerRoutes(
       else delete next.topic;
     }
     if (o.mode !== undefined) next.mode = parseMode(o.mode);
-    if (o.agentIds !== undefined) next.agentIds = parseAgentIds(o.agentIds);
+    if (o.agentIds !== undefined) next.agentIds = parseAgentIds(o.agentIds, room.agentIds);
     if (o.maxAutoTurns !== undefined) next.maxAutoTurns = parseMaxTurns(o.maxAutoTurns);
     store.updateRoom(next);
     hub.broadcast({ type: 'room.updated', room: next });

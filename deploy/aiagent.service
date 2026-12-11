@@ -22,7 +22,7 @@ EnvironmentFile=-/home/ubuntu/aiagent/.env
 Environment=NODE_ENV=production
 # systemd 의 기본 PATH 는 최소라서 CLI 설치 위치를 명시한다:
 #   ~/.local/bin   = Claude Code 공식 설치 스크립트 (claude)
-#   ~/.npm-global/bin = 사용자 npm 전역 prefix (codex, gemini — install-ubuntu.sh 가 설정)
+#   ~/.npm-global/bin = 사용자 npm 전역 prefix (codex — install-ubuntu.sh 가 설정)
 #   /usr/bin       = NodeSource 로 설치한 node/npm
 Environment=PATH=/home/ubuntu/.local/bin:/home/ubuntu/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=/usr/bin/node --import tsx src/index.ts

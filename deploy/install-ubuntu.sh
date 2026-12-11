@@ -9,7 +9,7 @@
 #   5. server/web 의존성 설치 + 웹 빌드
 #   6. systemd 유닛 설치·활성화·재시작
 #
-# 하지 않는 일: Codex/Claude/Gemini CLI 설치나 로그인 (마지막에 직접 할 명령을 출력한다), API 키 설정.
+# 하지 않는 일: Codex/Claude CLI 설치나 로그인 (마지막에 직접 할 명령을 출력한다), API 키 설정.
 #
 # 사용법 (sudo 권한이 있는 일반 사용자, 예: ubuntu):
 #   bash install-ubuntu.sh
@@ -167,14 +167,12 @@ cat <<EOF
  1) CLI 설치 (필요한 것만)
       Codex :  npm i -g @openai/codex
       Claude:  curl -fsSL https://claude.ai/install.sh | bash
-      Gemini:  npm i -g @google/gemini-cli
 
  2) 로그인 (이 SSH 터미널에서, 구독 계정으로 — API 키/Console 방식은 요금이 부과되니 쓰지 마세요)
       Codex :  codex login --device-auth
                → 출력된 주소를 내 PC 브라우저에서 열고 ChatGPT 계정으로 로그인 후 코드 입력
       Claude:  claude auth login --claudeai
                → 출력된 주소를 내 PC 브라우저에서 열어 로그인, 코드가 나오면 터미널에 붙여 넣기
-      Gemini:  gemini   → "Login with Google" 선택 → 주소를 PC 브라우저에서 열고 인증 코드 붙여 넣기 → /quit
 
  3) 서비스 재시작 후 상태 확인
       sudo systemctl restart ${SERVICE_NAME}

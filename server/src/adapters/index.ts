@@ -8,7 +8,6 @@ import type { AgentAdapter } from './types';
 import { mockAdapters } from './mock';
 import { codexAdapter } from './codex';
 import { antigravityAdapter } from './antigravity';
-import { geminiAdapter } from './gemini';
 import { claudeAdapter } from './claude';
 import { guestAdapters } from './guest';
 import { museAdapter } from './muse';
@@ -36,5 +35,5 @@ export function createAdapters(): AgentAdapter[] {
   const paid = paidApiEnabled()
     ? [anthropicApiAdapter, openaiApiAdapter, geminiApiAdapter, museApiAdapter()]
     : [];
-  return [codexAdapter, geminiAdapter, antigravityAdapter, claudeAdapter, ...guestAdapters(), ...paid, ...mockAdapters()];
+  return [codexAdapter, antigravityAdapter, claudeAdapter, ...guestAdapters(), ...paid, ...mockAdapters()];
 }

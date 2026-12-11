@@ -11,7 +11,7 @@
 export type AgentKind = 'cli' | 'api' | 'mock' | 'guest';
 
 export interface AgentInfo {
-  /** 안정적인 슬러그. @멘션에 그대로 쓰인다. 예: "codex", "gemini", "claude", "claude-api" */
+  /** 안정적인 슬러그. @멘션에 그대로 쓰인다. 예: "codex", "antigravity", "claude", "claude-api" */
   id: string;
   /** 화면 표시 이름 */
   name: string;

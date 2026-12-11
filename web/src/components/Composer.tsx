@@ -56,7 +56,11 @@ export function Composer({ room, agents }: { room: Room; agents: Map<string, Age
   }, [text]);
 
   const roomAgents: Option[] = useMemo(
-    () => room.agentIds.map((id) => ({ id, name: agents.get(id.toLowerCase())?.name ?? id, agent: agents.get(id.toLowerCase()) })),
+    () =>
+      room.agentIds
+        // 더 이상 등록되지 않은 에이전트(옛 방에 남은 id)는 멘션 후보에서 뺀다. 목록을 아직 못 받았으면 그대로 둔다.
+        .filter((id) => agents.size === 0 || agents.has(id.toLowerCase()))
+        .map((id) => ({ id, name: agents.get(id.toLowerCase())?.name ?? id, agent: agents.get(id.toLowerCase()) })),
     [room.agentIds, agents],
   );
 
