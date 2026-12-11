@@ -208,9 +208,9 @@ async function runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | 
     const args = [
       'exec',
       '--json',
-      // 개발 작업 허용: 작업 폴더 안에서 쓰기·명령 실행, 네트워크(npm, git) 허용. 폴더 밖 쓰기는 샌드박스가 막는다.
-      '--sandbox', 'workspace-write',
-      '-c', 'sandbox_workspace_write.network_access=true',
+      // 개발 모드: 작업 폴더 안에서 쓰기·명령 실행, 네트워크(npm, git) 허용. 폴더 밖 쓰기는 샌드박스가 막는다.
+      // 대화 모드: 읽기 전용.
+      ...(req.dev ? ['--sandbox', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true'] : ['--sandbox', 'read-only']),
       '--skip-git-repo-check',
       '--ephemeral',
       '--color', 'never',

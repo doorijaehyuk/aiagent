@@ -37,11 +37,11 @@ Ubuntu 배포는 [README.md](README.md) 를 보세요. 이 문서는 지금 쓰�
 
 ## AI 개발 작업 (파일 수정·명령 실행)
 
-AI 들은 대화만 하지 않고 방의 작업 폴더에서 파일을 고치고 명령을 실행합니다.
+방 설정에서 "개발 모드"를 켠 방의 AI 들은 작업 폴더에서 파일을 고치고 명령을 실행합니다. 꺼진 방(기본)은 읽기만 하고 대화만 합니다.
 
 - 작업 폴더: `F:\aiagent\data\workdirs\<방 id>`. 방 설정에 "개발 저장소"(`owner/name`)를 적으면 그 저장소를 이 폴더 아래에 받아(`git clone`) 그 안에서 작업합니다.
 - 비공개 저장소를 받거나 푸시하게 하려면 서버 PC 에서 Owner 계정으로 `gh auth login` 후 `gh auth setup-git` 을 한 번 실행해 두세요.
-- 권한: Claude 는 작업 폴더 안 파일 수정 + 명령 실행, Codex 는 workspace-write 샌드박스(폴더 안 쓰기 + 네트워크), Antigravity 는 auto 모드입니다.
+- 개발 모드의 권한: Claude 는 작업 폴더 안 파일 수정 + 명령 실행, Codex 는 workspace-write 샌드박스(폴더 안 쓰기 + 네트워크), Antigravity 는 auto 모드입니다.
   명령 실행은 CLI 에 따라 작업 폴더 밖을 완전히 막지 못합니다. 대시보드에 접속할 수 있는 사람은 AI 를 통해 이 PC 에서 명령을 실행시킬 수 있다는 뜻이니, 터널 앞단 인증(Cloudflare Access)을 반드시 유지하세요.
 - 한 턴 제한 시간은 20분입니다(`.env` 의 `AGENT_CLI_TIMEOUT_MS`, `TURN_TIMEOUT_MS`).
 

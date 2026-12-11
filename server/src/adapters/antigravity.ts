@@ -320,9 +320,9 @@ async function* runOnce(
       'stream-json',
       '--output-format',
       'stream-json',
-      // 개발 작업 허용: auto = 파일 수정과 안전한 명령을 묻지 않고 실행 (plan 은 대화만)
+      // 개발 모드: auto = 파일 수정과 안전한 명령을 묻지 않고 실행. 대화 모드: plan = 대화만.
       '--mode',
-      'auto',
+      req.dev ? 'auto' : 'plan',
       '--disable-slash-commands',
     ];
     if (model) args.push('--model', model);

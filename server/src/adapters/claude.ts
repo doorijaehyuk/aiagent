@@ -230,11 +230,12 @@ export const claudeAdapter: AgentAdapter = {
       '--output-format', 'stream-json',
       '--verbose',
       '--include-partial-messages',
-      // 개발 작업 허용: 작업 폴더 안의 파일 수정은 자동 승인(acceptEdits), 명령 실행(Bash)은 미리 허용.
-      // 그 밖의 권한 요청(폴더 밖 수정 등)은 물어볼 사람이 없으므로 거부된다.
-      '--permission-mode', 'acceptEdits',
-      '--tools', 'Read,Grep,Glob,Edit,Write,Bash',
-      '--allowedTools', 'Bash',
+      // 개발 모드: 작업 폴더 안의 파일 수정은 자동 승인(acceptEdits), 명령 실행(Bash)은 미리 허용.
+      //   그 밖의 권한 요청(폴더 밖 수정 등)은 물어볼 사람이 없으므로 거부된다.
+      // 대화 모드: 읽기 전용 도구만.
+      ...(req.dev
+        ? ['--permission-mode', 'acceptEdits', '--tools', 'Read,Grep,Glob,Edit,Write,Bash', '--allowedTools', 'Bash']
+        : ['--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob']),
       '--strict-mcp-config',
       '--no-session-persistence',
       '--disable-slash-commands',

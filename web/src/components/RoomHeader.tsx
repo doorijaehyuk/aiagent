@@ -117,6 +117,11 @@ export function RoomHeader({
           <Icon name={room.mode === 'auto' ? 'bolt' : 'at'} size={13} />
           {MODE_HELP[room.mode]}
           {room.mode === 'auto' && <span className="muted"> · 최대 {room.maxAutoTurns}턴</span>}
+          {room.devMode && (
+            <span className="tag warn" title={room.devRepo ? `개발 모드: AI들이 ${room.devRepo} 저장소에서 파일을 고치고 명령을 실행합니다` : '개발 모드: AI들이 이 방의 작업 폴더에서 파일을 고치고 명령을 실행합니다'}>
+              개발 모드{room.devRepo ? ` · ${room.devRepo}` : ''}
+            </span>
+          )}
         </span>
         <div className="run-area">
           {running ? (

@@ -393,7 +393,9 @@ export class Engine {
     this.broadcastState(room.id);
 
     const workspaces = this.workspaces;
-    const workdir = workspaces.dirFor(room.id, room.devRepo);
+    // 개발 저장소는 개발 모드에서만 쓴다
+    const repo = room.devMode ? room.devRepo : undefined;
+    const workdir = workspaces.dirFor(room.id, repo);
 
     const ac = new AbortController();
     rt.abort = ac;
@@ -423,6 +425,7 @@ export class Engine {
     if (info.systemPrompt) req.systemPrompt = info.systemPrompt;
     if (info.model) req.model = info.model;
     if (info.effort) req.effort = info.effort;
+    if (room.devMode) req.dev = true;
 
     const timer = setTimeout(() => {
       turn.timedOut = true;
@@ -442,8 +445,8 @@ export class Engine {
     let it: AsyncIterator<unknown> | undefined;
     try {
       // 작업 폴더 준비: 개발 저장소가 지정돼 있고 아직 없으면 먼저 받는다(실패하면 이 턴은 오류로 끝난다)
-      if (workspaces.needsClone(room.id, room.devRepo)) this.postSystem(room.id, `개발 저장소 ${room.devRepo} 를 받는 중입니다…`);
-      const ws = await Promise.race([workspaces.prepare(room.id, room.devRepo), abortP]);
+      if (workspaces.needsClone(room.id, repo)) this.postSystem(room.id, `개발 저장소 ${repo} 를 받는 중입니다…`);
+      const ws = await Promise.race([workspaces.prepare(room.id, repo), abortP]);
       req.workdir = ws.dir;
       if (ws.repo) req.devRepo = ws.repo;
       it = adapter.send(req)[Symbol.asyncIterator]();

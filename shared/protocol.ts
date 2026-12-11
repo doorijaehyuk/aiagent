@@ -101,7 +101,12 @@ export interface Room {
   maxAutoTurns: number;
   createdAt: number;
   /**
-   * 개발 저장소 ("owner/name", GitHub). 지정하면 서버가 이 방의 작업 폴더에 받아 두고, 에이전트들이 그 안에서
+   * 개발 모드. 켜면 이 방의 에이전트들이 작업 폴더에서 파일을 고치고 명령을 실행한다.
+   * 꺼져 있으면(기본) 읽기만 하고 대화로만 참여한다.
+   */
+  devMode?: boolean;
+  /**
+   * 개발 저장소 ("owner/name", GitHub). 개발 모드에서만 쓰인다. 지정하면 서버가 이 방의 작업 폴더에 받아 두고, 에이전트들이 그 안에서
    * 파일을 고치고 명령을 실행한다. 없으면 방마다 주어지는 빈 작업 폴더에서 작업한다.
    */
   devRepo?: string;
@@ -238,6 +243,8 @@ export interface CreateRoomBody {
   mode?: RoomMode; // 기본 'manual'
   agentIds: string[];
   maxAutoTurns?: number; // 기본 8
+  /** 개발 모드 (기본 꺼짐) */
+  devMode?: boolean;
   /** 개발 저장소: "owner/name" 또는 GitHub 주소. 빈 문자열이면 지정 해제. */
   devRepo?: string;
 }

@@ -4,7 +4,7 @@ import { api, errorText } from '../lib/api';
 import { useStore } from '../lib/store';
 import { cx } from '../lib/util';
 import { GithubSection } from './GithubSection';
-import { Avatar, Confirm, Icon, KindBadge, Modal, Spinner } from './ui';
+import { Avatar, Confirm, Icon, KindBadge, Modal, Spinner, Switch } from './ui';
 
 export function RoomDialog({
   room,
@@ -29,6 +29,7 @@ export function RoomDialog({
   const [name, setName] = useState(room?.name ?? '');
   const [topic, setTopic] = useState(room?.topic ?? '');
   const [devRepo, setDevRepo] = useState(room?.devRepo ?? '');
+  const [devMode, setDevMode] = useState(room?.devMode ?? false);
   const [mode, setMode] = useState<RoomMode>(room?.mode ?? 'manual');
   const [maxTurns, setMaxTurns] = useState<string>(String(room?.maxAutoTurns ?? 8));
   const [selected, setSelected] = useState<string[]>(
@@ -68,6 +69,7 @@ export function RoomDialog({
       mode,
       agentIds: selected,
       maxAutoTurns: turnsNum,
+      devMode,
       devRepo: devRepo.trim(),
     };
     try {
@@ -139,23 +141,38 @@ export function RoomDialog({
             <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="AI들에게 공유할 대화 주제나 맥락" maxLength={300} />
           </label>
 
-          <label className="field">
-            <span className="label">
-              개발 저장소 <span className="muted">(선택)</span>
-            </span>
-            <input
-              value={devRepo}
-              onChange={(e) => setDevRepo(e.target.value)}
-              placeholder="owner/name 또는 https://github.com/owner/name"
-              spellCheck={false}
-              autoCapitalize="off"
-              maxLength={300}
-            />
-            <small className="hint">
-              적어 두면 서버가 이 GitHub 저장소를 받아 오고, AI들이 그 안에서 파일을 고치고 명령을 실행합니다. 비워 두면 이 방 전용 빈 폴더에서 작업합니다.
-              비공개 저장소는 서버 PC에 GitHub 로그인이 되어 있어야 합니다.
-            </small>
-          </label>
+          <div className="field">
+            <span className="label">개발 모드</span>
+            <div className="switch-line">
+              <Switch checked={devMode} onChange={setDevMode} label={devMode ? '개발 모드 켜짐' : '개발 모드 꺼짐'} />
+              <span>{devMode ? '켜짐 — AI들이 파일을 고치고 명령을 실행합니다' : '꺼짐 — AI들이 대화만 합니다'}</span>
+            </div>
+            {devMode && (
+              <small className="hint">
+                이 방에서 대화할 수 있는 사람은 AI를 통해 서버 PC에서 명령을 실행시킬 수 있습니다. 필요한 방에서만 켜세요.
+              </small>
+            )}
+          </div>
+
+          {devMode && (
+            <label className="field">
+              <span className="label">
+                개발 저장소 <span className="muted">(선택)</span>
+              </span>
+              <input
+                value={devRepo}
+                onChange={(e) => setDevRepo(e.target.value)}
+                placeholder="owner/name 또는 https://github.com/owner/name"
+                spellCheck={false}
+                autoCapitalize="off"
+                maxLength={300}
+              />
+              <small className="hint">
+                적어 두면 서버가 이 GitHub 저장소를 받아 오고, AI들이 그 안에서 작업합니다. 비워 두면 이 방 전용 빈 폴더에서 작업합니다. 비공개
+                저장소는 서버 PC에 GitHub 로그인이 되어 있어야 합니다.
+              </small>
+            </label>
+          )}
 
           <div className="field">
             <span className="label">

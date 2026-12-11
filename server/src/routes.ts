@@ -72,6 +72,12 @@ export function registerRoutes(
     return ids;
   };
 
+  const parseDevMode = (o: Record<string, unknown>): boolean | undefined => {
+    if (o.devMode === undefined) return undefined;
+    if (typeof o.devMode !== 'boolean') throw bad(`'devMode'는 true/false 여야 합니다.`);
+    return o.devMode;
+  };
+
   /** undefined: 안 보냄, '': 지정 해제, 그 밖: 정리된 "owner/name" */
   const parseDevRepo = (o: Record<string, unknown>): string | undefined => {
     const raw = optString(o, 'devRepo', { max: 300 });
@@ -214,6 +220,7 @@ export function registerRoutes(
     if (topic !== undefined && topic.trim()) room.topic = topic;
     const devRepo = parseDevRepo(o);
     if (devRepo) room.devRepo = devRepo;
+    if (parseDevMode(o)) room.devMode = true;
     store.insertRoom(room);
     hub.broadcast({ type: 'room.created', room });
     return room;
@@ -236,6 +243,9 @@ export function registerRoutes(
     const devRepo = parseDevRepo(o);
     if (devRepo) next.devRepo = devRepo;
     else if (devRepo === '') delete next.devRepo;
+    const devMode = parseDevMode(o);
+    if (devMode === true) next.devMode = true;
+    else if (devMode === false) delete next.devMode;
     store.updateRoom(next);
     hub.broadcast({ type: 'room.updated', room: next });
     engine.roomUpdated(next.id);
