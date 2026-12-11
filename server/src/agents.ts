@@ -99,7 +99,10 @@ export class AgentRegistry {
       available: av?.available ?? false,
       enabled: o.enabled ?? true,
     };
-    const model = o.model ?? a.defaultModel;
+    // 모델 목록이 있는 에이전트는 목록 안의 값만 인정한다. 예전에 글자로 적어 둔 값("opus 5.5" 등)은
+    // CLI 가 받지 못하는 이름일 수 있으므로 무시하고 기본 모델을 쓴다(DB 의 값은 다음 저장 때 덮어쓴다).
+    const saved = o.model && (!a.modelOptions?.length || a.modelOptions.includes(o.model)) ? o.model : undefined;
+    const model = saved ?? a.defaultModel;
     if (model) info.model = model;
     if (a.defaultModel) info.defaultModel = a.defaultModel;
     if (a.modelOptions?.length) info.modelOptions = [...a.modelOptions];

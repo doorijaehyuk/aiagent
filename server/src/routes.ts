@@ -159,7 +159,12 @@ export function registerRoutes(
       body.enabled = o.enabled;
     }
     const model = optString(o, 'model', { max: 200 });
-    if (model !== undefined) body.model = model;
+    if (model !== undefined) {
+      const options = agents.info(id)?.modelOptions ?? [];
+      if (model.trim() && options.length && !options.includes(model.trim()))
+        throw bad(`'model'은 ${options.join(', ')} 중 하나여야 합니다.`);
+      body.model = model;
+    }
     const effort = optString(o, 'effort', { max: 20 });
     if (effort !== undefined) {
       const allowed = agents.info(id)?.effortOptions ?? [];
