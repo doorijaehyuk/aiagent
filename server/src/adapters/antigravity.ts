@@ -127,12 +127,22 @@ async function antigravitySetup(): Promise<AgentSetup> {
   return { installed: true, ...(await loginState()), ...base };
 }
 
+/** agy --effort 값 (공식 CLI 문서 기준. 모델에 따라 일부만 지원하며, 거부되면 send 가 강도 없이 다시 시도한다) */
+const EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+/** 기본 추론 강도: medium. AGY_EFFORT 로 바꾸고, off 면 넘기지 않는다(agy 자체 설정). 대시보드에서 고른 값이 우선한다. */
+function defaultEffort(): string | undefined {
+  const v = (process.env.AGY_EFFORT?.trim() || 'medium').toLowerCase();
+  return EFFORTS.includes(v) ? v : undefined;
+}
+
 export const antigravityAdapter: AgentAdapter = {
   id: 'antigravity',
   name: 'Antigravity',
   // 기본 모델은 두지 않는다(agy 자체 설정). 아래 이름은 사용자가 말한 "Gemini 4 Neon" 의 추정 표기라서,
   // agy 가 거부하면 send 가 모델 지정 없이 한 번 다시 시도한다. 다른 이름은 .env 의 AGY_MODELS 로 추가.
   modelOptions: modelOptions(['gemini-4-neon'], 'AGY_MODELS'),
+  effortOptions: EFFORTS,
+  defaultEffort: defaultEffort(),
   provider: 'google',
   kind: 'cli',
   color: '#7c3aed',
@@ -254,33 +264,55 @@ export const antigravityAdapter: AgentAdapter = {
     const cmd = resolve();
     if (!cmd) throw new Error(`Antigravity CLI(agy)를 찾을 수 없습니다. \`${INSTALL_CMD}\`로 설치하세요.`);
 
-    // 지정한 모델을 agy 가 거부하면(이름이 다르거나 계정에서 못 쓰는 경우) 모델 지정 없이 한 번 다시 시도한다.
-    let yielded = false;
-    try {
-      for await (const chunk of runOnce(cmd, req, req.model)) {
-        yielded = true;
-        yield chunk;
-      }
-    } catch (e) {
-      if (!req.model || yielded || req.signal.aborted || !(e instanceof ModelRejected)) throw e instanceof ModelRejected ? e.cause : e;
-      console.warn(`[antigravity] 모델 '${req.model}' 을(를) 쓸 수 없어 agy 기본 모델로 다시 시도합니다.`);
+    // agy 가 추론 강도나 모델을 거부하면(버전·모델·계정에 따라 다름) 그 옵션을 빼고 다시 시도한다:
+    // (모델+강도) → 강도 거부 시 (모델만) → 모델 거부 시 (옵션 없음, agy 기본 설정).
+    let model = req.model;
+    let effort = req.effort && EFFORTS.includes(req.effort) ? req.effort : undefined;
+    for (;;) {
+      let yielded = false;
       try {
-        yield* runOnce(cmd, req, undefined);
-      } catch (e2) {
-        throw e2 instanceof ModelRejected ? e2.cause : e2;
+        for await (const chunk of runOnce(cmd, req, model, effort)) {
+          yielded = true;
+          yield chunk;
+        }
+        return;
+      } catch (e) {
+        if (!(e instanceof OptionRejected)) throw e;
+        if (yielded || req.signal.aborted) throw e.cause;
+        if (e.kind === 'effort' && effort) {
+          console.warn(`[antigravity] 추론 강도 '${effort}' 을(를) 쓸 수 없어 강도 지정 없이 다시 시도합니다.`);
+          effort = undefined;
+        } else if (model) {
+          console.warn(`[antigravity] 모델 '${model}' 을(를) 쓸 수 없어 agy 기본 모델로 다시 시도합니다.`);
+          model = undefined;
+          effort = undefined;
+        } else {
+          throw e.cause;
+        }
       }
     }
   },
 };
 
-/** 모델이 거부되어 실패했음을 알리는 내부 표시. cause 가 사용자에게 보여 줄 오류다. */
-class ModelRejected extends Error {
-  constructor(public override cause: Error) {
+/** agy 가 --model 또는 --effort 값을 거부해 실패했음을 알리는 내부 표시. cause 가 사용자에게 보여 줄 오류다. */
+class OptionRejected extends Error {
+  constructor(
+    public kind: 'model' | 'effort',
+    public override cause: Error,
+  ) {
     super(cause.message);
   }
 }
 
-async function* runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | undefined): AsyncGenerator<AgentChunk> {
+/** 추론 강도를 못 받는 경우: 값이 그 모델에 없거나(Invalid effort …), 옛 버전이라 --effort 플래그 자체를 모르는 경우 */
+const EFFORT_REJECTED = /effort|unknown (option|flag|argument)|unrecognized (option|flag|argument)|unexpected argument/i;
+
+async function* runOnce(
+  cmd: ResolvedCommand,
+  req: AgentRequest,
+  model: string | undefined,
+  effort: string | undefined,
+): AsyncGenerator<AgentChunk> {
   {
     const prompt = buildCliPrompt(req, { includeSystem: true });
     const input = JSON.stringify({ event: 'user', message: { content: prompt } }) + '\n';
@@ -294,6 +326,7 @@ async function* runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string |
       '--disable-slash-commands',
     ];
     if (model) args.push('--model', model);
+    if (effort) args.push('--effort', effort);
 
     const run = runCli({
       cmd,
@@ -340,7 +373,10 @@ async function* runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string |
     if (!gotResult || !resultOk || (res.code !== 0 && res.code !== null)) {
       const detail = [errorText, res.stderrTail, res.code != null ? `exit ${res.code}` : ''].filter(Boolean).join('\n');
       const err = friendlyError('Antigravity', detail, HINTS, { timedOut: res.timedOut, timeoutMs: timeoutMs() });
-      throw !res.timedOut && classifyError(detail) === 'model' ? new ModelRejected(err) : err;
+      if (res.timedOut) throw err;
+      if (effort && EFFORT_REJECTED.test(detail)) throw new OptionRejected('effort', err);
+      if (classifyError(detail) === 'model') throw new OptionRejected('model', err);
+      throw err;
     }
     const rest = filter.flush();
     if (rest) yield { type: 'text', delta: rest };
