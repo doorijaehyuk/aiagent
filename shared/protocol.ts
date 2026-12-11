@@ -176,12 +176,35 @@ export interface RoomRunState {
  * POST   /api/rooms/:id/stop               -> RoomRunState  (진행 중인 응답/대기열 중단)
  * POST   /api/rooms/:id/continue           -> RoomRunState  (자동 모드: 턴 카운터 리셋 후 이어서 토론)
  * GET    /api/rooms/:id/state              -> RoomRunState
+ * GET    /api/version                      -> VersionInfo   (돌고 있는 커밋 + 최근 배포 결과)
  * GET    /api/github/status                -> GithubStatus
  * POST   /api/rooms/:id/github/link  LinkGithubBody -> Room  (저장소 없으면 공개로 생성 + 이슈 생성 + 안내문 작성)
  * DELETE /api/rooms/:id/github/link        -> Room          (연동 해제; 이슈는 지우지 않음)
  * POST   /api/rooms/:id/github/sync        -> { imported: number }  (지금 즉시 새 댓글 가져오기)
  * 오류: HTTP 4xx/5xx + ApiError
  */
+
+/** 배포 스크립트가 data/deploy-status.json 에 남기는 최근 배포 결과 */
+export interface DeployStatus {
+  state: 'ok' | 'failed';
+  /** ok: 배포된 커밋. failed: 배포하려던 커밋. (전체 해시) */
+  commit: string;
+  /** 배포가 끝난 시각 (ms) */
+  at: number;
+  /** 실패한 단계 이름 (failed 일 때) */
+  step?: string;
+  /** 실패 사유 (failed 일 때) */
+  message?: string;
+}
+
+export interface VersionInfo {
+  /** 지금 돌고 있는 서버 코드의 커밋 (git 이 없거나 저장소가 아니면 없음) */
+  commit?: string;
+  /** 서버가 시작된 시각 (ms) */
+  startedAt: number;
+  /** 최근 배포 결과 (배포 스크립트를 쓰지 않는 환경이면 없음) */
+  lastDeploy?: DeployStatus;
+}
 
 export interface UpdateAgentBody {
   name?: string;

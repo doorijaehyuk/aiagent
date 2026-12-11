@@ -526,6 +526,23 @@ code {
   border-top: 1px solid var(--border);
   min-height: 0;
 }
+.sb-version {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+}
+.sb-version code {
+  font-size: 11px;
+}
+.sb-version .deploy-fail {
+  color: var(--danger);
+  font-weight: 600;
+}
 .agent-list {
   list-style: none;
   margin: 0;

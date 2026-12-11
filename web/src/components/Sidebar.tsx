@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { AgentInfo } from '../../../shared/protocol';
+import { useEffect, useState } from 'react';
+import type { AgentInfo, VersionInfo } from '../../../shared/protocol';
 import { api, errorText } from '../lib/api';
 import { useStore, type ThemePref } from '../lib/store';
 import { cx, GUEST_TIP } from '../lib/util';
@@ -81,6 +81,7 @@ export function Sidebar({
       </nav>
 
       <AgentRoster onOpenAgent={onOpenAgent} />
+      <VersionLine />
     </aside>
   );
 }
@@ -181,6 +182,52 @@ function AgentRoster({ onOpenAgent }: { onOpenAgent: (id: string) => void }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+const short = (sha: string) => sha.slice(0, 7);
+
+/** 돌고 있는 커밋과 최근 배포 실패 여부. 배포가 반영됐는지 화면에서 바로 확인하는 용도. */
+function VersionLine() {
+  const [v, setV] = useState<VersionInfo | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      api
+        .version()
+        .then((x) => alive && setV(x))
+        .catch(() => {});
+    void load();
+    const t = setInterval(() => void load(), 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+
+  if (!v?.commit && !v?.lastDeploy) return null;
+  const d = v.lastDeploy;
+  // 실패한 커밋이 지금 돌고 있는 커밋과 같으면(이후 수동으로 다시 띄운 경우) 경고하지 않는다
+  const failed = d?.state === 'failed' && d.commit !== v.commit ? d : null;
+  const started = new Date(v.startedAt).toLocaleString();
+  return (
+    <div className={cx('sb-version', failed && 'failed')}>
+      {v.commit && (
+        <span title={`서버 시작: ${started}\n커밋: ${v.commit}`}>
+          버전 <code>{short(v.commit)}</code>
+        </span>
+      )}
+      {failed && (
+        <span
+          className="deploy-fail"
+          title={`${new Date(failed.at).toLocaleString()}\n단계: ${failed.step ?? '알 수 없음'}\n${failed.message ?? ''}`}
+        >
+          배포 실패 <code>{short(failed.commit)}</code>
+          {failed.step ? ` · ${failed.step}` : ''}
+        </span>
+      )}
     </div>
   );
 }

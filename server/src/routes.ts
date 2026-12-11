@@ -18,6 +18,7 @@ import type { GithubSync } from './github';
 import type { SetupJobs } from './setup-jobs';
 import type { Hub } from './hub';
 import type { Store } from './store';
+import { versionInfo } from './version';
 
 export class HttpError extends Error {
   constructor(
@@ -79,6 +80,8 @@ export function registerRoutes(
       throw bad(`'maxAutoTurns'는 1~${MAX_MAX_TURNS} 사이의 정수여야 합니다.`);
     return v;
   };
+
+  app.get('/api/version', async () => versionInfo());
 
   /* ---------- agents ---------- */
 

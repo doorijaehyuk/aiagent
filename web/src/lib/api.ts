@@ -12,6 +12,7 @@ import type {
   SetupLaunchResult,
   UpdateAgentBody,
   UpdateRoomBody,
+  VersionInfo,
 } from '../../../shared/protocol';
 
 export type SetupMode = 'background' | 'terminal';
@@ -72,6 +73,7 @@ export const api = {
   stop: (id: string) => request<RoomRunState>('POST', `/rooms/${enc(id)}/stop`),
   cont: (id: string) => request<RoomRunState>('POST', `/rooms/${enc(id)}/continue`),
   state: (id: string) => request<RoomRunState>('GET', `/rooms/${enc(id)}/state`),
+  version: () => request<VersionInfo>('GET', '/version'),
   githubStatus: () => request<GithubStatus>('GET', '/github/status'),
   linkGithub: (id: string, body: LinkGithubBody) => request<Room>('POST', `/rooms/${enc(id)}/github/link`, body),
   unlinkGithub: (id: string) => request<Room>('DELETE', `/rooms/${enc(id)}/github/link`),

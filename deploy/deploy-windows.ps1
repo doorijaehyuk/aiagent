@@ -9,6 +9,8 @@
   의존성 설치는 npm ci 만 쓴다. 실패해도 npm install 로 우회하지 않는다.
   관리자 권한이 필요 없다.
 
+  결과는 data\deploy-status.json 에 남긴다(대시보드 왼쪽 아래 "버전" 표시와 자동 배포가 읽는다).
+
   건드리지 않는 것: 터널 예약 작업(aiagent-tunnel)과 cloudflared 프로세스·서비스,
   같은 PC의 다른 앱(포트 3010, 3300), 다른 예약 작업, .env.
 
@@ -58,6 +60,17 @@ function Invoke-Native([string]$what, [scriptblock]$cmd) {
     & $cmd
     if ($LASTEXITCODE -ne 0) { throw "$what 실패 (종료 코드 $LASTEXITCODE)" }
 }
+# 최근 배포 결과를 data\deploy-status.json 에 남긴다(대시보드 /api/version 과 자동 배포가 읽는다). 기록 실패는 배포를 막지 않는다.
+function Write-DeployStatus([string]$state, [string]$commit, [string]$stepName, [string]$msg) {
+    try {
+        $dir = Join-Path $root 'data'
+        if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+        $o = [ordered]@{ state = $state; commit = $commit; at = (Get-Date).ToUniversalTime().ToString('o') }
+        if ($stepName) { $o.step = $stepName }
+        if ($msg) { $o.message = $msg }
+        [IO.File]::WriteAllText((Join-Path $dir 'deploy-status.json'), ($o | ConvertTo-Json -Compress), (New-Object System.Text.UTF8Encoding $false))
+    } catch { }
+}
 function Test-Port($p) { [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) }
 function Get-PortNode($p) {
     @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue |
@@ -103,7 +116,11 @@ try {
         $after = (& $git rev-parse HEAD).Trim()
         if ($before -eq $after) {
             Write-Host "받을 변경이 없습니다($($after.Substring(0,7)))."
-            if (-not $Force) { Write-Host '배포할 것이 없어 끝냅니다. 다시 빌드·재시작하려면 -Force.' -ForegroundColor Green; exit 0 }
+            if (-not $Force) {
+                # 기록이 아직 없으면(처음 실행) 지금 커밋을 배포된 것으로 적어 둔다
+                if (-not (Test-Path (Join-Path $root 'data\deploy-status.json'))) { Write-DeployStatus 'ok' $after }
+                Write-Host '배포할 것이 없어 끝냅니다. 다시 빌드·재시작하려면 -Force.' -ForegroundColor Green; exit 0
+            }
         } else {
             $script:pulled = $true
             Write-Host "$($before.Substring(0,7)) -> $($after.Substring(0,7))"
@@ -160,6 +177,7 @@ try {
 
     $tunnel = @(Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object { $_.CommandLine -like '*aiagent.yml*' }).Count
     $sec = [int]((Get-Date) - $started).TotalSeconds
+    Write-DeployStatus 'ok' $after
     Write-Host "`n배포 완료: 커밋 $($after.Substring(0,7)), 서버 정상(node PID $newPid), aiagent 터널 프로세스 $tunnel 개, $sec 초" -ForegroundColor Green
     if ($tunnel -lt 1) { Write-Host '주의: aiagent.yml 을 쓰는 cloudflared 프로세스가 없습니다. 예약 작업 aiagent-tunnel 상태를 확인하세요(이 스크립트는 터널을 건드리지 않습니다).' -ForegroundColor Yellow }
     elseif ($tunnel -gt 1) { Write-Host "주의: aiagent.yml 을 쓰는 cloudflared 프로세스가 $tunnel 개입니다." -ForegroundColor Yellow }
@@ -170,6 +188,7 @@ catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
     $state = (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue).State
     $head = (& $git rev-parse --short HEAD)
+    Write-DeployStatus 'failed' ((& $git rev-parse HEAD) | Out-String).Trim() $script:step $_.Exception.Message
     Write-Host "현재: 커밋 $head, 예약 작업 $TaskName $state, 포트 $AppPort 열림=$(Test-Port $AppPort)"
     if ($script:appStopped) {
         Write-Host '서버를 내린 상태에서 멈췄습니다. 원인을 고친 뒤 이 스크립트를 -Force(또는 -NoPull)로 다시 실행하거나,' -ForegroundColor Yellow

@@ -18,6 +18,23 @@ Ubuntu 배포는 [README.md](README.md) 를 보세요. 이 문서는 지금 쓰�
 
 순서: 사전 확인 → `git pull --ff-only` → (바뀐 경우) web `npm ci` → 웹 빌드 → 서버 중지(예약 작업 중지 + 4317 의 node 종료) → (바뀐 경우) server `npm ci` → 예약 작업 시작 → 상태 확인. 관리자 권한은 필요 없습니다. 의존성 설치는 `npm ci` 만 쓰고, 실패해도 `npm install` 로 우회하지 않습니다.
 
+## 자동 배포 (main 에 올리면 저절로 반영)
+
+개발 PC 가 꺼져 있어도 main 에 푸시만 되면 서버가 알아서 받아 가게 하는 방식입니다. 서버 PC 에서 Owner 계정으로 한 번만 등록합니다(관리자 권한 불필요).
+
+- 등록: `powershell -NoProfile -ExecutionPolicy Bypass -File F:\aiagent\deploy\register-autodeploy-windows.ps1`
+- 해제: 같은 명령에 `-Remove`
+- 주기 바꾸기: `-IntervalMinutes 10` (기본 5분)
+
+동작:
+
+- 예약 작업 `aiagent-autodeploy` 가 5분마다 `deploy/autodeploy-windows.ps1` 을 실행합니다. main 에 새 커밋이 있을 때만 `deploy-windows.ps1` 을 부르고, 없으면 조용히 끝납니다.
+- 배포에 실패한 커밋은 다시 시도하지 않습니다(같은 실패로 5분마다 서버를 내렸다 올리지 않게). 고친 커밋을 main 에 올리면 다음 주기에 다시 배포합니다. 같은 커밋을 다시 시도하려면 서버에서 `deploy-windows.ps1 -Force` 를 직접 실행합니다.
+- 실행 기록: `F:\aiagent\data\deploy.log` · 최근 결과: `F:\aiagent\data\deploy-status.json`
+- 대시보드 왼쪽 아래 "버전" 줄에 지금 돌고 있는 커밋이 보입니다. 배포가 실패하면 그 옆에 "배포 실패 · 단계" 가 빨갛게 뜹니다. 상태는 `/api/version` 으로도 볼 수 있습니다.
+- 로그온해 있을 때만 돕니다(서버 예약 작업 `aiagent` 와 같은 제약). 실행할 때 창이 잠깐 깜빡일 수 있습니다.
+- 수동 배포(`npm run deploy:server`)와 같이 써도 됩니다.
+
 ## 옵션
 
 - `-Force` 받을 변경이 없어도 다시 빌드·재시작
