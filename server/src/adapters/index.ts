@@ -13,7 +13,6 @@ import { guestAdapters } from './guest';
 import { museAdapter } from './muse';
 import { anthropicApiAdapter } from './anthropic-api';
 import { openaiApiAdapter } from './openai-api';
-import { geminiApiAdapter } from './gemini-api';
 import { paidApiEnabled } from './cli-process';
 
 /** Meta Model API 기반 Muse를 게스트 'muse'와 겹치지 않게 'muse-api'로 감싼다. */
@@ -33,7 +32,7 @@ function museApiAdapter(): AgentAdapter {
 
 export function createAdapters(): AgentAdapter[] {
   const paid = paidApiEnabled()
-    ? [anthropicApiAdapter, openaiApiAdapter, geminiApiAdapter, museApiAdapter()]
+    ? [anthropicApiAdapter, openaiApiAdapter, museApiAdapter()]
     : [];
   return [codexAdapter, antigravityAdapter, claudeAdapter, ...guestAdapters(), ...paid, ...mockAdapters()];
 }

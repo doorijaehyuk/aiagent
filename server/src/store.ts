@@ -66,6 +66,9 @@ function rowToMessage(r: Row): Message {
   return m;
 }
 
+/** 코드에서 없앤 에이전트 id. 서버 시작 시 DB 에 남은 흔적(방 참가자·설정·메시지)을 지운다. */
+const RETIRED_AGENT_IDS = ['gemini', 'gemini-api'];
+
 export class Store {
   private db: DatabaseSync;
 
@@ -128,6 +131,67 @@ export class Store {
       github_since: 'TEXT',
     });
     this.addColumns('messages', { author_name: 'TEXT', source: 'TEXT', external_url: 'TEXT' });
+    this.purgeRetiredAgents(dbPath);
+  }
+
+  /**
+   * 없앤 에이전트(RETIRED_AGENT_IDS)의 흔적을 DB 에서 지운다: 방 참가자 목록, 에이전트 설정, 그 에이전트가 쓴 메시지.
+   * 지울 것이 없으면 아무것도 하지 않으므로 매번 실행해도 된다.
+   * 메시지를 지우기 전에 DB 전체를 `<app.db>.before-agent-removal.bak` 로 한 번 복사해 둔다. 복사에 실패하면 메시지는 지우지 않는다.
+   */
+  private purgeRetiredAgents(dbPath: string) {
+    const ids = RETIRED_AGENT_IDS;
+    const marks = ids.map(() => '?').join(', ');
+    const msgWhere = `author_type = 'agent' AND author_id IN (${marks})`;
+    const msgCount = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE ${msgWhere}`).get(...ids) as Row).n);
+    const settingCount = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM agent_settings WHERE id IN (${marks})`).get(...ids) as Row).n);
+    const rooms: { id: string; next: string }[] = [];
+    for (const r of this.db.prepare(`SELECT id, agent_ids FROM rooms`).all() as Row[]) {
+      let list: unknown;
+      try {
+        list = JSON.parse(String(r.agent_ids));
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(list)) continue;
+      const kept = list.filter((x) => !ids.includes(String(x)));
+      if (kept.length !== list.length) rooms.push({ id: String(r.id), next: JSON.stringify(kept) });
+    }
+    if (msgCount === 0 && settingCount === 0 && rooms.length === 0) return;
+
+    let deleteMessages = msgCount > 0;
+    if (deleteMessages) {
+      const backup = `${dbPath}.before-agent-removal.bak`;
+      try {
+        if (!fs.existsSync(backup)) this.db.prepare(`VACUUM INTO ?`).run(backup);
+      } catch (e) {
+        deleteMessages = false;
+        console.error(`[store] 백업(${backup}) 실패 — 없앤 에이전트의 메시지는 지우지 않습니다:`, e);
+      }
+    }
+
+    this.db.exec('BEGIN');
+    try {
+      const setRoom = this.db.prepare(`UPDATE rooms SET agent_ids = ? WHERE id = ?`);
+      for (const r of rooms) setRoom.run(r.next, r.id);
+      this.db.prepare(`DELETE FROM agent_settings WHERE id IN (${marks})`).run(...ids);
+      if (deleteMessages) {
+        // 아직 GitHub 에 올리지 않은 대기 기록만 지운다. 이미 올린 댓글의 기록은 남겨야 그 댓글을 다시 가져오지 않는다.
+        this.db
+          .prepare(
+            `DELETE FROM github_sync WHERE direction = 'out' AND status = 'pending' AND message_id IN (SELECT id FROM messages WHERE ${msgWhere})`,
+          )
+          .run(...ids);
+        this.db.prepare(`DELETE FROM messages WHERE ${msgWhere}`).run(...ids);
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+    console.log(
+      `[store] 없앤 에이전트(${ids.join(', ')}) 정리: 방 ${rooms.length}개의 참가자 목록, 설정 ${settingCount}개, 메시지 ${deleteMessages ? msgCount : 0}개 삭제`,
+    );
   }
 
   private addColumns(table: string, cols: Record<string, string>) {

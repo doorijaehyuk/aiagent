@@ -57,7 +57,10 @@ export function _interceptLaunches(fn: ((spec: LaunchSpec) => void) | null) {
   interceptor = fn;
 }
 
-/** 로그인/설치 창에는 어떤 API 키도 물려주지 않는다 (로그인이 키 방식으로 새지 않게) */
+/**
+ * 로그인/설치 창에는 어떤 API 키도 물려주지 않는다 (로그인이 키 방식으로 새지 않게).
+ * GEMINI_/GOOGLE_ 키는 Antigravity CLI 가 읽을 수 있으므로 gemini-api 에이전트가 없어도 계속 지운다.
+ */
 const ALL_METERED_KEYS = [
   'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY',
   'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_USE_VERTEXAI', 'META_MODEL_API_KEY', 'MODEL_API_KEY',
