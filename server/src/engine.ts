@@ -16,9 +16,10 @@ import type { AgentRequest, TranscriptEntry } from './adapters/types';
 import type { AgentRegistry } from './agents';
 import type { Store } from './store';
 import { parseMentions, type MentionCandidate } from './mentions';
+import { Workspaces } from './workspace';
 
-/** 턴당 제한 시간 (기본 5분, 테스트용 env TURN_TIMEOUT_MS) */
-const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS) || 5 * 60_000;
+/** 턴당 제한 시간 (기본 20분: 파일 수정·빌드·테스트까지 하는 개발 턴을 감안. env TURN_TIMEOUT_MS 로 변경) */
+const TURN_TIMEOUT_MS = Number(process.env.TURN_TIMEOUT_MS) || 20 * 60_000;
 const DELTA_INTERVAL_MS = 40;
 const PERSIST_INTERVAL_MS = 500;
 const HISTORY_LIMIT = 60;
@@ -76,7 +77,11 @@ export class Engine {
     private agents: AgentRegistry,
     private emit: (ev: ServerEvent) => void,
     private workdirsRoot: string,
-  ) {}
+  ) {
+    this.workspaces = new Workspaces(workdirsRoot);
+  }
+
+  private workspaces: Workspaces;
 
   /* ---------------- public API ---------------- */
 
@@ -387,12 +392,8 @@ export class Engine {
     rt.activeAgentId = agentId;
     this.broadcastState(room.id);
 
-    const workdir = path.join(this.workdirsRoot, room.id);
-    try {
-      fs.mkdirSync(workdir, { recursive: true });
-    } catch {
-      /* 어댑터가 실패하면 그쪽 오류로 드러난다 */
-    }
+    const workspaces = this.workspaces;
+    const workdir = workspaces.dirFor(room.id, room.devRepo);
 
     const ac = new AbortController();
     rt.abort = ac;
@@ -440,6 +441,11 @@ export class Engine {
     let failed = false;
     let it: AsyncIterator<unknown> | undefined;
     try {
+      // 작업 폴더 준비: 개발 저장소가 지정돼 있고 아직 없으면 먼저 받는다(실패하면 이 턴은 오류로 끝난다)
+      if (workspaces.needsClone(room.id, room.devRepo)) this.postSystem(room.id, `개발 저장소 ${room.devRepo} 를 받는 중입니다…`);
+      const ws = await Promise.race([workspaces.prepare(room.id, room.devRepo), abortP]);
+      req.workdir = ws.dir;
+      if (ws.repo) req.devRepo = ws.repo;
       it = adapter.send(req)[Symbol.asyncIterator]();
       for (;;) {
         const nextP = it.next();

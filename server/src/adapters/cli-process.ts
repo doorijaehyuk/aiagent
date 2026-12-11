@@ -395,7 +395,7 @@ export function classifyError(text: string): ErrorKind {
 
 export function timeoutMs(): number {
   const v = Number(process.env.AGENT_CLI_TIMEOUT_MS);
-  return Number.isFinite(v) && v > 0 ? v : 5 * 60_000;
+  return Number.isFinite(v) && v > 0 ? v : 20 * 60_000;
 }
 
 /** 사용자에게 보일 짧은 한국어 오류 + 원문 꼬리 */

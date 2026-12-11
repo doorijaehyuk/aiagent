@@ -19,6 +19,7 @@ import type { SetupJobs } from './setup-jobs';
 import type { Hub } from './hub';
 import type { Store } from './store';
 import { versionInfo } from './version';
+import { normalizeRepo } from './workspace';
 
 export class HttpError extends Error {
   constructor(
@@ -69,6 +70,16 @@ export function registerRoutes(
     const unknown = ids.filter((id) => !agents.has(id) && !keep.includes(id));
     if (unknown.length) throw bad(`알 수 없는 에이전트: ${unknown.join(', ')}`);
     return ids;
+  };
+
+  /** undefined: 안 보냄, '': 지정 해제, 그 밖: 정리된 "owner/name" */
+  const parseDevRepo = (o: Record<string, unknown>): string | undefined => {
+    const raw = optString(o, 'devRepo', { max: 300 });
+    if (raw === undefined) return undefined;
+    if (!raw.trim()) return '';
+    const repo = normalizeRepo(raw);
+    if (!repo) throw bad(`'devRepo'는 GitHub 저장소여야 합니다. 예: owner/name 또는 https://github.com/owner/name`);
+    return repo;
   };
 
   const parseMode = (v: unknown): RoomMode => {
@@ -201,6 +212,8 @@ export function registerRoutes(
       createdAt: Date.now(),
     };
     if (topic !== undefined && topic.trim()) room.topic = topic;
+    const devRepo = parseDevRepo(o);
+    if (devRepo) room.devRepo = devRepo;
     store.insertRoom(room);
     hub.broadcast({ type: 'room.created', room });
     return room;
@@ -220,6 +233,9 @@ export function registerRoutes(
     if (o.mode !== undefined) next.mode = parseMode(o.mode);
     if (o.agentIds !== undefined) next.agentIds = parseAgentIds(o.agentIds, room.agentIds);
     if (o.maxAutoTurns !== undefined) next.maxAutoTurns = parseMaxTurns(o.maxAutoTurns);
+    const devRepo = parseDevRepo(o);
+    if (devRepo) next.devRepo = devRepo;
+    else if (devRepo === '') delete next.devRepo;
     store.updateRoom(next);
     hub.broadcast({ type: 'room.updated', room: next });
     engine.roomUpdated(next.id);

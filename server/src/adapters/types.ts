@@ -35,8 +35,10 @@ export interface AgentRequest {
   effort?: string;
   /** 중단 신호: abort되면 즉시 프로세스/요청을 정리하고 종료할 것 */
   signal: AbortSignal;
-  /** CLI 에이전트가 작업 디렉터리로 쓸 격리 폴더 (서버가 방마다 만들어 줌) */
+  /** CLI 에이전트의 작업 폴더. 이 안에서 파일을 만들고 고치고 명령을 실행한다 (방마다 따로, 저장소를 지정한 방은 그 저장소 폴더). */
   workdir: string;
+  /** 작업 폴더에 받아 둔 개발 저장소 ("owner/name"). 없으면 저장소 없이 빈 폴더에서 작업. */
+  devRepo?: string;
 }
 
 export interface AgentChunk {

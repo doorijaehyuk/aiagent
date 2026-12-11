@@ -100,6 +100,11 @@ export interface Room {
   /** 사용자 메시지 1개당 에이전트 발언 최대 횟수 (수동 모드의 연쇄 멘션에도 적용) */
   maxAutoTurns: number;
   createdAt: number;
+  /**
+   * 개발 저장소 ("owner/name", GitHub). 지정하면 서버가 이 방의 작업 폴더에 받아 두고, 에이전트들이 그 안에서
+   * 파일을 고치고 명령을 실행한다. 없으면 방마다 주어지는 빈 작업 폴더에서 작업한다.
+   */
+  devRepo?: string;
   /** 연결된 GitHub 이슈 (없으면 미연동) */
   github?: RoomGithubLink;
 }
@@ -233,6 +238,8 @@ export interface CreateRoomBody {
   mode?: RoomMode; // 기본 'manual'
   agentIds: string[];
   maxAutoTurns?: number; // 기본 8
+  /** 개발 저장소: "owner/name" 또는 GitHub 주소. 빈 문자열이면 지정 해제. */
+  devRepo?: string;
 }
 
 export type UpdateRoomBody = Partial<CreateRoomBody>;

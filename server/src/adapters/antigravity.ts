@@ -2,13 +2,12 @@
  * Antigravity CLI(agy) 어댑터 (kind 'cli', provider 'google').
  *
  * Gemini CLI가 개인 계정용 지원을 종료하고 Antigravity CLI로 이전된 뒤의 대체재.
- * 호출: agy --input-format stream-json --output-format stream-json --mode plan
+ * 호출: agy --input-format stream-json --output-format stream-json --mode auto
  *        --disable-slash-commands   (프롬프트 1줄은 stdin NDJSON으로 전달)
  *   - stdin: {"event":"user","message":{"content":"<대화 전체 프롬프트>"}} 1줄.
  *     stdin을 닫으면 그 턴이 끝나고 result 이벤트 뒤 프로세스가 종료된다.
  *   - stdout NDJSON: init 1회 → step_update(text_delta) → result(status/response) 1회.
- *   - --mode plan: 파일 수정·명령 실행 같은 작업을 하지 않고 대화로만 기여한다.
- *     (방 규칙도 "작업은 하지 말고 대화로만 기여"이므로 plan 모드가 맞다.)
+ *   - --mode auto: 작업 폴더에서 파일 수정과 안전한 명령 실행을 묻지 않고 한다(개발 작업 허용). plan 은 대화만 하는 모드.
  *   - 사용자 텍스트는 명령줄이 아니라 stdin(JSON)으로만 전달한다.
  *     (argv에는 고정 플래그와 --model 값만 들어간다.)
  */
@@ -321,8 +320,9 @@ async function* runOnce(
       'stream-json',
       '--output-format',
       'stream-json',
+      // 개발 작업 허용: auto = 파일 수정과 안전한 명령을 묻지 않고 실행 (plan 은 대화만)
       '--mode',
-      'plan',
+      'auto',
       '--disable-slash-commands',
     ];
     if (model) args.push('--model', model);

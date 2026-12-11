@@ -28,6 +28,7 @@ export function RoomDialog({
 
   const [name, setName] = useState(room?.name ?? '');
   const [topic, setTopic] = useState(room?.topic ?? '');
+  const [devRepo, setDevRepo] = useState(room?.devRepo ?? '');
   const [mode, setMode] = useState<RoomMode>(room?.mode ?? 'manual');
   const [maxTurns, setMaxTurns] = useState<string>(String(room?.maxAutoTurns ?? 8));
   const [selected, setSelected] = useState<string[]>(
@@ -67,6 +68,7 @@ export function RoomDialog({
       mode,
       agentIds: selected,
       maxAutoTurns: turnsNum,
+      devRepo: devRepo.trim(),
     };
     try {
       if (room) {
@@ -135,6 +137,24 @@ export function RoomDialog({
               주제 <span className="muted">(선택)</span>
             </span>
             <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="AI들에게 공유할 대화 주제나 맥락" maxLength={300} />
+          </label>
+
+          <label className="field">
+            <span className="label">
+              개발 저장소 <span className="muted">(선택)</span>
+            </span>
+            <input
+              value={devRepo}
+              onChange={(e) => setDevRepo(e.target.value)}
+              placeholder="owner/name 또는 https://github.com/owner/name"
+              spellCheck={false}
+              autoCapitalize="off"
+              maxLength={300}
+            />
+            <small className="hint">
+              적어 두면 서버가 이 GitHub 저장소를 받아 오고, AI들이 그 안에서 파일을 고치고 명령을 실행합니다. 비워 두면 이 방 전용 빈 폴더에서 작업합니다.
+              비공개 저장소는 서버 PC에 GitHub 로그인이 되어 있어야 합니다.
+            </small>
           </label>
 
           <div className="field">

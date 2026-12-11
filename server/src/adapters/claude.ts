@@ -2,11 +2,11 @@
  * Claude Code CLI 어댑터 (kind 'cli', provider 'anthropic').
  *
  * 호출: claude -p --output-format stream-json --verbose --include-partial-messages
- *              --permission-mode dontAsk --tools Read,Grep,Glob --strict-mcp-config
+ *              --permission-mode acceptEdits --tools Read,Grep,Glob,Edit,Write,Bash --allowedTools Bash --strict-mcp-config
  *              --no-session-persistence --disable-slash-commands
  *              --system-prompt <방 규칙> [--model <model>] [--effort <level>]        (대화 기록은 stdin)
  *   - -p(print) = 비대화형 1회 실행. dontAsk = 미리 허용되지 않은 도구는 묻지 않고 거부.
- *   - 도구는 읽기 전용(Read/Grep/Glob)만 노출. bypassPermissions 류 플래그는 쓰지 않는다.
+ *   - 개발 작업 허용: 작업 폴더 안 파일 수정(acceptEdits)과 명령 실행(Bash). bypassPermissions 류 플래그는 쓰지 않는다.
  *   - --system-prompt 로 코딩 에이전트 기본 프롬프트를 단체 채팅 규칙으로 대체.
  *   - stream_event(content_block_delta/text_delta)로 토큰 단위 스트리밍.
  *
@@ -230,8 +230,11 @@ export const claudeAdapter: AgentAdapter = {
       '--output-format', 'stream-json',
       '--verbose',
       '--include-partial-messages',
-      '--permission-mode', 'dontAsk',
-      '--tools', 'Read,Grep,Glob',
+      // 개발 작업 허용: 작업 폴더 안의 파일 수정은 자동 승인(acceptEdits), 명령 실행(Bash)은 미리 허용.
+      // 그 밖의 권한 요청(폴더 밖 수정 등)은 물어볼 사람이 없으므로 거부된다.
+      '--permission-mode', 'acceptEdits',
+      '--tools', 'Read,Grep,Glob,Edit,Write,Bash',
+      '--allowedTools', 'Bash',
       '--strict-mcp-config',
       '--no-session-persistence',
       '--disable-slash-commands',

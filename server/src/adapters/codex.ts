@@ -1,10 +1,10 @@
 /**
  * Codex CLI 어댑터 (kind 'cli', provider 'openai').
  *
- * 호출: codex exec --json --sandbox read-only --skip-git-repo-check --ephemeral --color never
+ * 호출: codex exec --json --sandbox workspace-write --skip-git-repo-check --ephemeral --color never
  *              -c approval_policy="never" -C <workdir> [-m <model>] -
  *   - exec = 비대화형 1회 실행, 프롬프트는 '-' 로 stdin에서 읽음
- *   - read-only 샌드박스 + approval never = 쓰기/명령은 거부되고 승인 대기로 멈추지 않음
+ *   - workspace-write 샌드박스 + approval never = 작업 폴더 안에서 쓰기/명령 실행, 그 밖은 거부되고 승인 대기로 멈추지 않음
  *   - --json 은 JSONL 이벤트를 내보내지만 텍스트 델타는 없고 완성된 item만 온다.
  *     중간 해설(도구 호출 전 메시지)을 배제하려고 마지막 agent_message만 턴 종료 시 내보낸다.
  *   - 기본 모델은 gpt-6.2-sol, 추론 강도는 medium (에이전트 설정의 모델 / CODEX_REASONING_EFFORT 로 변경).
@@ -208,7 +208,9 @@ async function runOnce(cmd: ResolvedCommand, req: AgentRequest, model: string | 
     const args = [
       'exec',
       '--json',
-      '--sandbox', 'read-only',
+      // 개발 작업 허용: 작업 폴더 안에서 쓰기·명령 실행, 네트워크(npm, git) 허용. 폴더 밖 쓰기는 샌드박스가 막는다.
+      '--sandbox', 'workspace-write',
+      '-c', 'sandbox_workspace_write.network_access=true',
       '--skip-git-repo-check',
       '--ephemeral',
       '--color', 'never',

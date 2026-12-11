@@ -36,6 +36,7 @@ function rowToRoom(r: Row): Room {
     createdAt: Number(r.created_at),
   };
   if (r.topic != null) room.topic = String(r.topic);
+  if (r.dev_repo != null && String(r.dev_repo)) room.devRepo = String(r.dev_repo);
   if (r.github_repo != null && r.github_issue != null) {
     const gh: RoomGithubLink = {
       repo: String(r.github_repo),
@@ -130,6 +131,7 @@ export class Store {
       github_last_sync: 'INTEGER',
       github_error: 'TEXT',
       github_since: 'TEXT',
+      dev_repo: 'TEXT',
     });
     this.addColumns('messages', { author_name: 'TEXT', source: 'TEXT', external_url: 'TEXT' });
     this.addColumns('agent_settings', { effort: 'TEXT' });
@@ -231,15 +233,15 @@ export class Store {
   insertRoom(room: Room) {
     this.db
       .prepare(
-        `INSERT INTO rooms (id, name, topic, mode, agent_ids, max_auto_turns, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO rooms (id, name, topic, mode, agent_ids, max_auto_turns, created_at, dev_repo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(room.id, room.name, room.topic ?? null, room.mode, JSON.stringify(room.agentIds), room.maxAutoTurns, room.createdAt);
+      .run(room.id, room.name, room.topic ?? null, room.mode, JSON.stringify(room.agentIds), room.maxAutoTurns, room.createdAt, room.devRepo ?? null);
   }
 
   updateRoom(room: Room) {
     this.db
-      .prepare(`UPDATE rooms SET name = ?, topic = ?, mode = ?, agent_ids = ?, max_auto_turns = ? WHERE id = ?`)
-      .run(room.name, room.topic ?? null, room.mode, JSON.stringify(room.agentIds), room.maxAutoTurns, room.id);
+      .prepare(`UPDATE rooms SET name = ?, topic = ?, mode = ?, agent_ids = ?, max_auto_turns = ?, dev_repo = ? WHERE id = ?`)
+      .run(room.name, room.topic ?? null, room.mode, JSON.stringify(room.agentIds), room.maxAutoTurns, room.devRepo ?? null, room.id);
   }
 
   deleteRoom(id: string) {
